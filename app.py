@@ -33,7 +33,7 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 
 import image_crawler
 from chat_todo_service import ChatTodoService
@@ -43,6 +43,7 @@ from chat_todo_service import ChatTodoService
 # ---------------------------------------------------------------------------
 from poji.api.routes import ApiDependencies, ApiRoutes
 from poji.core.audit import AuditLog
+from poji.core.agent import AgentBusy
 from poji.core.config import (
     AppPaths, DEFAULT_BACKGROUND_LIBRARY, DEFAULT_BACKGROUND_TAGS, DEFAULT_SETTINGS,
     SECRET_PATHS,
@@ -51,6 +52,7 @@ from poji.core.events import EventBus
 from poji.core.http_client import http_json
 from poji.core.model_gateway import CHAT_DEFAULT_TIMEOUT_SECONDS, CHAT_MIN_ARMOR_TOKENS, ModelGateway
 from poji.core.permissions import PermissionDenied, PermissionManager
+from poji.core.runtime import CoreRuntime
 from poji.core.security import SecretRedactor, redact_ssh_secrets
 from poji.core.settings import SettingsService, is_builtin_armor_prompt as _is_builtin_armor_prompt
 from poji.core.storage import LocalStorageProvider
@@ -217,7 +219,7 @@ def screen_ocr(items_limit: int = 160, image_path: str | None = None, rel: str |
     return desktop_runtime.screen_ocr(items_limit=items_limit, image_path=image_path, rel=rel, static_dir=STATIC_DIR)
 
 
-def chat_config_for_turn(settings: dict, vision: bool = False) -> dict:
+def chat_config_for_turn(settings: dict, vision: bool = False, *, character_id: str = "") -> dict:
     """Build a per-request model config, enabling armor-aware output budgets.
 
     The settings file is never mutated. When armor mode is on, a long reply is
@@ -225,7 +227,20 @@ def chat_config_for_turn(settings: dict, vision: bool = False) -> dict:
     default of 800, which truncated the very long-form answers armor asks for).
     """
     key = "vision" if vision else "chat"
-    config = copy.deepcopy((settings.get("models") or {}).get(key) or {})
+    models = settings.get("models") or {}
+    config = copy.deepcopy(models.get(key) or {})
+    profiles = models.get("roles") or {}
+    profile = profiles.get(character_id) if isinstance(profiles, dict) and not vision else None
+    if isinstance(profile, dict):
+        model = profile.get("model")
+        tokens = profile.get("max_tokens")
+        temperature = profile.get("temperature")
+        if isinstance(model, str) and 0 < len(model.strip()) <= 128:
+            config["model"] = model.strip()
+        if type(tokens) is int and 1 <= tokens <= 32768:
+            config["max_tokens"] = tokens
+        if type(temperature) in {int, float} and 0 <= temperature <= 2:
+            config["temperature"] = temperature
     if armor_break_enabled(settings):
         config["_armor_budget"] = True
     return config
@@ -4233,6 +4248,7 @@ class PojiHTTPServer(ThreadingHTTPServer):
     """
     daemon_threads = True
     allow_reuse_address = True
+    core: CoreRuntime | None = None
 
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]
@@ -4275,6 +4291,36 @@ class Handler(BaseHTTPRequestHandler):
 
     def json(self, status: int, data) -> None:
         self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"))
+
+    def _core_authorized(self, *, write: bool = False) -> bool:
+        host = self.headers.get("Host")
+        port = self.server.server_port
+        return (
+            self.client_address[0] == "127.0.0.1"
+            and host in {f"127.0.0.1:{port}", f"localhost:{port}"}
+            and self.headers.get("X-Poji-Core") == "1"
+            and (not write or self.headers.get("Origin") == f"http://{host}")
+        )
+
+    def _core_tasks(self, *, write: bool = False):
+        if not self._core_authorized(write=write):
+            if write:
+                self.close_connection = True
+            return self.json(403, {"ok": False, "error": "请从本机 Poji 网页打开提醒"})
+        core = getattr(self.server, "core", None)
+        if core is None:
+            if write:
+                self.close_connection = True
+            return self.json(503, {"ok": False, "error": "本机提醒服务未启动"})
+        if not write:
+            return self.json(200, core.snapshot())
+        try:
+            body = self.read_json(16 * 1024)
+        except RequestTooLarge:
+            return self.json(413, {"ok": False, "error": "待办请求超过 16 KB"})
+        except (ValueError, UnicodeError, RecursionError):
+            return self.json(400, {"ok": False, "error": "待办请求须为有效的 JSON"})
+        return self.json(*core.mutate(body))
 
     def _stream_radio(self, url: str) -> None:
         """Stream an internet radio station through the local server.
@@ -4363,6 +4409,8 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
         try:
+            if path == "/api/core/tasks":
+                return self._core_tasks()
             if path == "/api/browser-fetch":
                 target = str((query.get("url") or [""])[0]).strip()
                 try:
@@ -4397,7 +4445,11 @@ class Handler(BaseHTTPRequestHandler):
                     raw = json.dumps(bundle, ensure_ascii=False).encode("utf-8")
                     name = slugify(str((bundle.get("character") or {}).get("name") or "character")) + ".poji.json"
                     return self._send(200, raw, "application/json; charset=utf-8", {"Content-Disposition": f'attachment; filename="{name}"'})
-                return self.json(*API_ROUTES.character_get(rest.strip("/")))
+                status, data = API_ROUTES.character_get(rest.strip("/"))
+                if status == 200 and getattr(self.server, "core", None) is not None:
+                    cid = str(data["character"].get("id") or "")[:100]
+                    self.server.core.events.emit("character.loaded", "http", {"character_id": cid})
+                return self.json(status, data)
             if path == "/api/sessions":
                 return self.json(*API_ROUTES.sessions_list())
             if path == "/api/session/last":
@@ -4537,6 +4589,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
         try:
+            if path == "/api/core/tasks":
+                return self._core_tasks(write=True)
             if path == "/api/characters/import":
                 try:
                     bundle = self.read_json(MAX_CHARACTER_IMPORT_BYTES)
@@ -4789,11 +4843,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/advanced/run":
                 return self.handle_advanced_run(body)
             if path == "/api/chat":
-                return self.handle_chat(body, vision=False)
+                return self._run_chat(body)
             if path == "/api/vision":
-                return self.handle_chat(body, vision=True)
+                return self._run_chat(body, vision=True)
             if path == "/api/touch":
-                return self.handle_chat(body, touch=True)
+                return self._run_chat(body, touch=True)
             return self.json(404, {"ok": False, "error": "Not found"})
         except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
             return
@@ -5056,7 +5110,26 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             return self.json(500, {"ok": False, "error": str(exc)[:400]})
 
-    def handle_chat(self, body: dict, vision: bool = False, touch: bool = False):
+    def _run_chat(self, body: dict, vision: bool = False, touch: bool = False):
+        if not isinstance(body, dict):
+            return self.json(400, {"ok": False, "error": "聊天请求须为 JSON 对象"})
+        core = getattr(self.server, "core", None)
+        if core is None:
+            return self.handle_chat(body, vision=vision, touch=touch)
+        role = re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("character_id") or "xiaoyi"))[:100]
+        session = str(body.get("session_id") or "")
+        kind = "touch" if touch else "vision" if vision else "chat"
+        try:
+            with core.agent.process(role, session, kind) as turn:
+                if turn.detached:
+                    body = {**body, "session_id": "", "history": []}
+                return self.handle_chat(body, vision=vision, touch=touch, turn=turn)
+        except AgentBusy as exc:
+            return self.json(429, {"ok": False, "error": str(exc)})
+        except CancelledError:
+            return self.json(503, {"ok": False, "error": "对话已取消"})
+
+    def handle_chat(self, body: dict, vision: bool = False, touch: bool = False, turn=None):
         settings = load_settings()
         char = load_character(str(body.get("character_id") or "xiaoyi"))
         if not char:
@@ -5066,6 +5139,10 @@ class Handler(BaseHTTPRequestHandler):
         history = body.get("history") or []
         if not isinstance(history, list):
             history = []
+        session_id = str(body.get("session_id") or "")
+        existing_session = load_session(session_id) if session_id else None
+        if existing_session and existing_session.get("character_id") != char.get("id"):
+            session_id, existing_session, history = "", None, []
         touch_zone = None
         if touch:
             zone_id = str(body.get("zone") or "")
@@ -5179,9 +5256,13 @@ class Handler(BaseHTTPRequestHandler):
                 messages.append({"role": "user", "content": "（用户要求把你上一条回复换一种说法重说一遍。保持原意，不要换背景，不要换衣服，不要执行任何小组件动作。只输出新的回复。）"})
             else:
                 messages.append({"role": "user", "content": message})
-        config = chat_config_for_turn(settings, vision=vision)
+        config = chat_config_for_turn(settings, vision=vision, character_id=char.get("id") or "")
 
+        if turn is not None and turn.cancelled.is_set():
+            raise CancelledError("对话已取消")
         raw = chat_completion(config, messages)
+        if turn is not None and turn.cancelled.is_set():
+            raise CancelledError("对话已取消")
         parsed = parse_character_reply(raw, char, message)
         local_actions = []
         local_results = []
@@ -5435,11 +5516,11 @@ class Handler(BaseHTTPRequestHandler):
             parsed["outfit_name"] = outfit_target.get("name")
             parsed["outfit_changed"] = True
         parsed["sources"] = [{"title": r["title"], "url": r["url"]} for r in search_results[:4]]
-        parsed["session_id"] = body.get("session_id") or f"s_{int(time.time())}_{secrets.token_hex(3)}"
+        parsed["session_id"] = session_id or f"s_{int(time.time())}_{secrets.token_hex(6)}"
         parsed["timestamp"] = now_iso()
 
         if settings["behavior"].get("save_history", True):
-            session = load_session(str(body.get("session_id") or "")) or {
+            session = existing_session or {
                 "id": parsed["session_id"],
                 "character_id": char.get("id"),
                 "title": (message or "图片对话")[:26],
@@ -5453,6 +5534,15 @@ class Handler(BaseHTTPRequestHandler):
             save_session(session)
         if settings["behavior"].get("save_history", True) and message:
             append_story(char, message, parsed["reply"])
+        if turn is not None:
+            try:
+                self.server.core.agent.generated(
+                    turn, parsed["session_id"], str(parsed.get("expression") or ""),
+                    str(parsed.get("emotion") or ""),
+                    remember=bool(settings["behavior"].get("save_history", True)),
+                )
+            except Exception as exc:
+                print(f"[core] 对话事件暂无法记录 ({type(exc).__name__})", flush=True)
         return self.json(200, parsed)
 
 
@@ -5463,6 +5553,14 @@ def main():
         raise SystemExit("data/characters 下没有角色配置")
     url = f"http://{host}:{port}/"
     server = PojiHTTPServer((host, port), Handler)
+    try:
+        server.core = CoreRuntime(DATA_DIR, APP_ROOT, EVENT_BUS, load_character)
+        server.core.start()
+    except Exception as exc:
+        if server.core is not None:
+            server.core.close()
+            server.core = None
+        print(f"[core] 本机提醒暂不可用 ({type(exc).__name__})", flush=True)
     if os.environ.get("POJI_NO_BROWSER") != "1":
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     print(f"Poji launcher 正在运行：{url}")
@@ -5473,8 +5571,12 @@ def main():
         pass
     finally:
         server.server_close()
-        CHAT_TODO.close()
-        AUDIT_LOG.close()
+        try:
+            if server.core is not None:
+                server.core.close()
+        finally:
+            CHAT_TODO.close()
+            AUDIT_LOG.close()
 
 
 if __name__ == "__main__":
