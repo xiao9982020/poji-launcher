@@ -41,7 +41,7 @@ const state = {
   testTimer: null,
 };
 
-const PAGE_NAMES = { chat: '对话', character: '角色工作台', advanced: '高级模式', memory: '记忆', map: '地点', gallery: '图库', 'chat-todo': '聊天待办' };
+const PAGE_NAMES = { chat: '对话', character: '角色工作台', advanced: '高级模式', memory: '记忆', map: '地点', gallery: '图库', reminders: '提醒', 'chat-todo': '聊天待办' };
 const CHAT_TODO_ORIGIN = 'http://127.0.0.1:8766';
 let chatTodoTimer;
 let chatTodoConnecting = false;
@@ -173,6 +173,10 @@ async function init() {
     try { window.PojiTv?.init?.(); } catch (error) { console.warn('tv init failed', error); }
 try { window.PojiRadio?.init?.(); } catch (error) { console.warn('radio init failed', error); }
 try { window.PojiSsh?.init?.(); } catch (error) { console.warn('ssh init failed', error); }
+    window.PojiReminders?.init({
+      characters: () => state.characters,
+      currentRole: () => state.character?.id,
+    });
     scheduleIdleTimer();
     setInterval(() => {
       if (document.visibilityState === 'visible' && state.location) {
@@ -3137,6 +3141,7 @@ function switchPage(page) {
   $('.main-area').classList.toggle('show-chat-todo', page === 'chat-todo');
   $('#pageLabel').textContent = PAGE_NAMES[page];
   if (page === 'chat-todo' && !$('#chatTodoFrame').hasAttribute('src')) connectChatTodo();
+  if (page === 'reminders') window.PojiReminders?.open();
   if (page === 'memory') loadMemory();
   if (page === 'map') {
     if (!state.location) locateUser(false);

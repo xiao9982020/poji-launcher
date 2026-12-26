@@ -42,6 +42,8 @@ class SettingsService:
             value = get_path(settings, path)
             flags[".".join(path)] = bool(value)
             set_path(out, path, "")
+        if isinstance(out.get("models"), dict):
+            out["models"].pop("roles", None)
         out["_keys_set"] = flags
         if armor_core_default:
             out["armor_core_default"] = armor_core_default

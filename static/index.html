@@ -7,7 +7,7 @@
   <title>Poji launcher · AI 角色对话引擎</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/css/aero.css?v=20261221-todo">
+<link rel="stylesheet" href="/css/aero.css?v=genesis-r03">
 <link rel="stylesheet" href="/css/advanced.css?v=20261220c">
 <link rel="stylesheet" href="/css/filters.css?v=20261220c">
 <link rel="stylesheet" href="/css/widgets.css?v=20261221g">
@@ -98,6 +98,7 @@
         <button class="rail-item" type="button" data-page="memory"><svg class="icon"><use href="#i-book"/></svg><span>记忆</span></button>
         <button class="rail-item" type="button" data-page="map"><svg class="icon"><use href="#i-map"/></svg><span>地点</span></button>
         <button class="rail-item" type="button" data-page="gallery"><svg class="icon"><use href="#i-image"/></svg><span>图库</span></button>
+        <button class="rail-item" type="button" data-page="reminders"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>提醒</span><span class="reminder-count" id="reminderCount" hidden></span></button>
         <button class="rail-item" type="button" data-page="chat-todo"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>聊天待办</span></button>
       </nav>
       <div class="rail-foot">
@@ -123,6 +124,23 @@
       </header>
 
       <div class="page-stack">
+        <section class="page page--reminders" data-page-panel="reminders" aria-labelledby="remindersHeading">
+          <header class="page-header">
+            <div><h1 id="remindersHeading">角色提醒</h1><p>Poji 运行时检查提醒，通过所选角色反馈完成状态。</p></div>
+          </header>
+          <form id="reminderForm" class="glass-card reminder-form">
+            <label class="field reminder-title"><span>待办</span><input id="reminderTitle" type="text" maxlength="160" required></label>
+            <label class="field"><span>角色</span><select id="reminderRole" required></select></label>
+            <label class="field"><span>触发方式</span><select id="reminderMode">
+              <option value="once">到点一次</option><option value="interval">定期重复</option><option value="event">角色下次回复时</option>
+            </select></label>
+            <label class="field" id="reminderDueField"><span>提醒时间</span><input id="reminderDue" type="datetime-local" required></label>
+            <label class="field" id="reminderPeriodField" hidden><span>间隔（分钟）</span><input id="reminderPeriod" type="number" min="1" max="525600" step="1" value="60" disabled></label>
+            <button class="primary-button" type="submit">添加待办</button>
+          </form>
+          <p id="reminderStatus" class="reminder-status" role="status"></p>
+          <ul id="reminderList" class="reminder-list" aria-label="本机待办"></ul>
+        </section>
         <section class="page page--chat-todo" data-page-panel="chat-todo" aria-label="聊天待办">
           <div class="chat-todo-connecting" id="chatTodoConnection">
             <div class="chat-todo-connecting__icon" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></div>
@@ -953,7 +971,8 @@
 <input type="file" id="narrativeInput" accept=".txt,.md,text/plain,text/markdown" hidden>
 <input type="file" id="rulesInput" accept=".txt,.md,text/plain,text/markdown" hidden>
 
-<script src="/js/app.js?v=20261226-character-import"></script>
+<script src="/js/app.js?v=genesis-r03"></script>
+<script src="/js/reminders.js?v=genesis-r03"></script>
 <script src="/js/advanced.js?v=20261220e"></script>
 <script src="/js/filters.js?v=20261220b"></script>
 <script src="/js/vendor/hls.min.js"></script>
