@@ -78,7 +78,7 @@
   },
   "local_tools": {
     "enabled": true,
-    "root": "C:\\Users\\XIAO9",
+    "root": "",
     "desktop": true,
     "allow_any_path": true
   }
