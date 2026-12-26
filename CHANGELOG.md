@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- 角色包导入支持最大 128 MB 的 .poji.json 文件，也能读取旧版角色卡 JSON。不同服装使用同名图片时会各自保留，导入失败会清理本次写入的素材。
+
 ### Added
 - **MIDI 音乐小组件**：自研 SMF（Format 0/1）解析与导出；钢琴卷帘、播放/暂停/停止/进度/音量/循环；逐轨音色切换；调性检测与 MIDI 摘要；Web Audio 合成的 27 个 Roland 经典机型风格音色（SC-55 / JV-1080 / Juno-106 / D-50 / TR-808 / TB-303 / JC-120 / Jupiter-8 / SH-101 / CR-78 / TR-606 / TR-707）；13 种风格生成式编曲（citypop / lofi / synthwave / orchestral / ballad / jazz / chiptune / ambient / funk / rock / postpunk / electronic / chinese）；角色可读取 MIDI 信息，并通过 `midi.compose` 按自然语言指令编曲；导出 `.mid` 可用 DAW 继续编辑。
 - 新增 **Post-Punk 后朋克** 风格与专属音色链：Jupiter-8 Pad + JC-120 合唱清音吉他（Karplus-Strong 拨弦 + 合唱）+ Juno-106 贝斯 + OD 过载吉他 + TR-606 鼓机；关键词支持“后朋克 / post-punk / 暗潮 / 新浪潮”等，修复此前“后朋克”无对应风格而退回 Citypop、听起来不像的问题。
