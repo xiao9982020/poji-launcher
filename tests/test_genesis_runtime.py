@@ -30,7 +30,7 @@ class CoreContractTests(unittest.TestCase):
                 with agent.process("xia", "shared", "chat") as first:
                     with self.assertRaises(AgentBusy), agent.process("xia", "shared", "chat"):
                         self.fail("duplicate session was accepted")
-                    with agent.process("xiaoyi", "shared", "chat") as other:
+                    with agent.process("xiaoyi", "SHARED?", "chat") as other:
                         self.assertTrue(other.detached)
                         self.assertNotEqual(other.session, first.session)
                         self.assertTrue(agent.cancel(other.trace))

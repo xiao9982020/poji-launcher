@@ -51,13 +51,15 @@ class AgentRuntime:
 
     @contextmanager
     def process(self, role: str, session: str, kind: str):
-        session = session if SESSION_ID.fullmatch(session) else ""
+        # Match the session repository's filename normalization, including Windows case aliases.
+        session_key = re.sub(r"[^A-Za-z0-9_-]", "", session).casefold()
         with self._lock:
-            active = self._turns.get(session)
+            active = self._turns.get(session_key)
             if not self._running or len(self._turns) >= self._max_turns or (active and active.role == role):
                 raise AgentBusy("此会话正在处理消息，请稍后再试")
-            turn = Turn(role, "" if active else session, kind, detached=active is not None)
-            key = turn.session or f":{turn.trace}"
+            public_session = session if not active and SESSION_ID.fullmatch(session) else ""
+            turn = Turn(role, public_session, kind, detached=active is not None)
+            key = session_key if session_key and not active else f":{turn.trace}"
             self._turns[key] = turn
         context = {"character_id": role, "session_id": turn.session, "kind": kind}
         trace_token = CURRENT_TRACE.set(turn.trace)
