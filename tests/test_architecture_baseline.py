@@ -41,7 +41,7 @@ def _handler_paths(method: str) -> set[str]:
 class RouteInventoryTests(unittest.TestCase):
     def test_get_routes_are_frozen(self):
         expected = {
-            "/", "/api/browser-fetch", "/api/characters", "/api/characters/",
+            "/", "/api/browser-fetch", "/api/characters", "/api/characters/", "/api/core/tasks",
             "/api/health", "/api/image-proxy", "/api/location", "/api/location-search",
             "/api/map-image", "/api/places", "/api/radio/search", "/api/radio/stream",
             "/api/session/", "/api/session/last", "/api/sessions", "/api/settings",
@@ -53,7 +53,7 @@ class RouteInventoryTests(unittest.TestCase):
         expected = {
             "/api/advanced/run", "/api/assist-download", "/api/assist-search",
             "/api/background-url", "/api/browser-search", "/api/characters/",
-            "/api/characters/import", "/api/chat", "/api/chat-todo/connect", "/api/history/clear",
+            "/api/characters/import", "/api/chat", "/api/chat-todo/connect", "/api/core/tasks", "/api/history/clear",
             "/api/image-search", "/api/imagegen", "/api/map-location", "/api/proactive",
             "/api/reset-settings", "/api/scene-image", "/api/session/delete",
             "/api/session/save", "/api/settings", "/api/ssh/connect",

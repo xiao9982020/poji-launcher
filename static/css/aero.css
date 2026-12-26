@@ -207,6 +207,20 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .page { display: none; padding: 18px 20px 22px; }
 .page.is-active { display: block; }
 .page--chat { padding: 14px 18px 16px; }
+.page--reminders { max-width: 1000px; margin-inline: auto; }
+.reminder-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 14px; }
+.reminder-form .field { min-width: 140px; }
+.reminder-form .reminder-title { flex: 1 1 240px; }
+.reminder-form [hidden], .reminder-count[hidden] { display: none; }
+.reminder-count { font-size: 10px; font-weight: 700; color: var(--accent-deep); }
+.reminder-status { color: var(--muted); font-size: 12px; min-height: 1.4em; }
+.reminder-list { display: grid; gap: 10px; padding: 0; list-style: none; }
+.reminder-row { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 12px 14px; }
+.reminder-row[data-status="ready"] { border-color: #5793ad; }
+.reminder-row h2 { margin: 0 0 4px; font-size: 14px; overflow-wrap: anywhere; }
+.reminder-row p { margin: 3px 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.reminder-row__copy { flex: 1 1 180px; min-width: 0; }
+.reminder-row__actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 8px 4px 18px; }
 .page-header h1 { margin: 2px 0 3px; font-size: 22px; font-weight: 650; letter-spacing: -.03em; }
 .page-header p { margin: 0; color: var(--muted); font-size: 11.5px; }

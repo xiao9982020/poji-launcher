@@ -18,6 +18,7 @@ runtime/
 .env.*
 *.key
 data/settings.json
+data/core.sqlite3*
 data/sessions/*.json
 data/stories/*.md
 data/errors.log

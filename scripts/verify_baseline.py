@@ -25,9 +25,10 @@ ROOT = Path(__file__).resolve().parents[1]
 JS_FILES = (
     "static/js/app.js", "static/js/advanced.js", "static/js/filters.js",
     "static/js/midi.js", "static/js/tv.js", "static/js/radio.js", "static/js/ssh.js",
+    "static/js/reminders.js",
 )
 FORBIDDEN_TRACKED = (
-    "data/settings.json", "data/ssh_known_hosts.json",
+    "data/settings.json", "data/ssh_known_hosts.json", "data/core.sqlite3",
     "data/sessions/", "data/stories/",
     "static/assets/uploads/", "static/assets/audio/",
     "runtime/",
@@ -36,6 +37,7 @@ FORBIDDEN_ALLOW = (".gitkeep",)
 REQUIRED_IGNORES = (
     "data/settings.json", "data/sessions/*.json", "data/stories/*.md",
     "data/ssh_known_hosts.json", "data/*.log", "runtime/",
+    "data/core.sqlite3*",
 )
 
 
@@ -101,7 +103,7 @@ def main() -> int:
             cp = run([node, "--check", str(ROOT / rel)], timeout=30)
             if cp.returncode != 0:
                 bad.append(rel)
-        add("node --check (7 frontend scripts)", not bad, "failed: " + ", ".join(bad) if bad else "")
+        add(f"node --check ({len(JS_FILES)} frontend scripts)", not bad, "failed: " + ", ".join(bad) if bad else "")
     else:
         warnings.append("node not found; skipped JS syntax checks")
 
@@ -126,7 +128,7 @@ def main() -> int:
         routes = {m: handler_paths(m) for m in ("do_GET", "do_POST", "do_DELETE")}
         add(
             "API inventory",
-            len(routes["do_GET"]) == 21 and len(routes["do_POST"]) == 28 and len(routes["do_DELETE"]) == 1,
+            len(routes["do_GET"]) == 22 and len(routes["do_POST"]) == 29 and len(routes["do_DELETE"]) == 1,
             f"GET={len(routes['do_GET'])} POST={len(routes['do_POST'])} DELETE={len(routes['do_DELETE'])}",
         )
         add(

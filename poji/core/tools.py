@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from .events import EventBus
+from .events import EventBus, REPLAYING_EVENT
 from .permissions import PermissionDenied, PermissionManager
 
 Normalizer = Callable[[dict, dict, dict], "dict | None"]
@@ -99,11 +99,15 @@ class ToolRegistry:
         """
         if not isinstance(action, dict):
             raise ValueError("action must be a dict")
+        if REPLAYING_EVENT.get():
+            raise PermissionDenied("事件回放期间不能执行本地工具")
         tool_name = str(action.get("tool") or "").strip().lower()
         action_name = str(action.get("action") or "").strip().lower()
         spec = self.get(tool_name)
         if spec is None:
             raise ValueError(f"未注册的工具：{tool_name!r}")
+        if self._events is not None:
+            self._events.publish("tool.requested", tool=tool_name, action=action_name)
         clean = spec.normalize(action, settings or {}, context or {})
         if not isinstance(clean, dict):
             raise ValueError(f"工具 {tool_name} 参数无效")
