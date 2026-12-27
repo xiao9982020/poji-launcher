@@ -6,6 +6,7 @@ import logging
 from uuid import uuid4
 
 from .permissions import PermissionDenied
+from .devices import DeviceBridge
 from .state import StateConflict
 from .workspaces import WorkspaceService, decode_model, template, validate_schema
 from .workflows import WorkflowService
@@ -14,7 +15,7 @@ LOG = logging.getLogger("poji.genesis")
 
 
 class GenesisService:
-    def __init__(self, core, characters, load_character, settings, model):
+    def __init__(self, core, characters, load_character, settings, model, root):
         self.core = core
         self.workspaces = WorkspaceService(core, characters)
         self.characters = characters
@@ -22,12 +23,14 @@ class GenesisService:
         self.settings = settings
         self.model = model
         self.workflows = WorkflowService(core, self.workspaces, settings, model, load_character)
+        self.devices = DeviceBridge(core, root)
 
     def handle(self, area, body, *, write=False):
         try:
             if write and not isinstance(body, dict):
                 raise ValueError("请求须为对象")
-            operation = {"workspaces": self._workspace, "workflows": self.workflows.operate}.get(area)
+            operation = {"workspaces": self._workspace, "workflows": self.workflows.operate,
+                         "devices": self.devices.operate}.get(area)
             if operation is None:
                 raise LookupError("未知 Genesis 入口")
             return 200, {"ok": True, **operation(body if write else None)}

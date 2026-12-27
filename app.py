@@ -5650,8 +5650,8 @@ def main():
         server.core = CoreRuntime(DATA_DIR, APP_ROOT, EVENT_BUS, load_character,
                                   image_fallback=lambda prompt: search_fallback_background(prompt, load_settings()),
                                   tool_registry=TOOL_REGISTRY, run_blocks=ADVANCED_ENGINE.run)
+        server.genesis = GenesisService(server.core, list_characters, load_character, load_settings, chat_completion, APP_ROOT)
         server.core.start()
-        server.genesis = GenesisService(server.core, list_characters, load_character, load_settings, chat_completion)
     except Exception as exc:
         if server.core is not None:
             server.core.close()
