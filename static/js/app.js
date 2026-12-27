@@ -71,7 +71,7 @@ function icon(name, cls = 'icon') {
 
 async function api(path, options = {}) {
   const opts = { ...options, headers: { ...(options.headers || {}) } };
-  if (opts.body && typeof opts.body !== 'string') {
+  if (opts.body && typeof opts.body !== 'string' && !(opts.body instanceof Blob)) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(opts.body);
   }
@@ -4044,20 +4044,27 @@ async function deleteCharacter() {
 }
 
 async function importCharacter(event) {
-  const file = event.target.files?.[0];
+  const input = event.target;
+  const file = input.files?.[0];
   if (!file) return;
+  input.disabled = true;
   try {
-    const text = await file.text();
-    const bundle = JSON.parse(text);
-    const data = await api('/api/characters/import', { method: 'POST', body: bundle });
+    if (file.size > 128 * 1024 * 1024) throw new Error('角色文件超过 128 MB');
+    const data = await api('/api/characters/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: file,
+    });
     await refreshCharacters();
     await loadCharacter(data.character.id);
     closeModal('library');
     toast('角色包已导入');
   } catch (error) {
     toast(`导入失败：${error.message}`, 'error');
+  } finally {
+    input.value = '';
+    input.disabled = false;
   }
-  event.target.value = '';
 }
 
 async function refreshCharacters() {

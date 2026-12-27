@@ -6386,6 +6386,13 @@ class PojiHTTPServer(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+MAX_CHARACTER_IMPORT_BYTES = 128 * 1024 * 1024
+
+
+class RequestTooLarge(ValueError):
+    pass
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "PojiLauncher/1.0"
     protocol_version = "HTTP/1.1"
@@ -6473,12 +6480,16 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
 
-    def read_json(self) -> dict:
+    def read_json(self, max_bytes: int = 20 * 1024 * 1024) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
-        if length > 20 * 1024 * 1024:
-            raise ValueError("请求太大")
+        if length < 0:
+            self.close_connection = True
+            raise ValueError("请求长度无效")
+        if length > max_bytes:
+            self.close_connection = True
+            raise RequestTooLarge("请求太大")
         raw = self.rfile.read(length) if length else b"{}"
-        return json.loads(raw.decode("utf-8"))
+        return json.loads(raw.decode("utf-8-sig"))
 
     def do_DELETE(self):
         path = urllib.parse.urlparse(self.path).path
@@ -6709,6 +6720,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
         try:
+            if path == "/api/characters/import":
+                try:
+                    bundle = self.read_json(MAX_CHARACTER_IMPORT_BYTES)
+                    char = self.import_character(bundle)
+                except RequestTooLarge:
+                    return self.json(413, {"ok": False, "error": "角色文件超过 128 MB"})
+                except (UnicodeError, json.JSONDecodeError):
+                    return self.json(400, {"ok": False, "error": "角色文件须为有效的 UTF-8 JSON"})
+                except (ValueError, RecursionError) as exc:
+                    message = "角色文件嵌套过深" if isinstance(exc, RecursionError) else str(exc)
+                    return self.json(400, {"ok": False, "error": message})
+                return self.json(200, {"ok": True, "character": char})
             if path == "/api/chat-todo/connect":
                 host = self.headers.get("Host")
                 port = self.server.server_port
@@ -6928,9 +6951,6 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/upload-media":
                 rel = save_media_data_url(body.get("data_url", ""), body.get("kind", "audio"), body.get("filename", "media"))
                 return self.json(200, {"ok": True, "path": rel, "url": "/" + rel})
-            if path == "/api/characters/import":
-                char = self.import_character(body)
-                return self.json(200, {"ok": True, "character": char})
             if path.startswith("/api/characters/") and path.endswith("/backgrounds/init"):
                 cid = urllib.parse.unquote(path[len("/api/characters/"):-len("/backgrounds/init")]).strip()
                 char = load_character(cid)
@@ -7681,32 +7701,77 @@ class Handler(BaseHTTPRequestHandler):
         name = slugify(char.get("name", "character")) + ".poji.json"
         return self._send(200, raw, "application/json; charset=utf-8", {"Content-Disposition": f'attachment; filename="{name}"'})
 
-    def import_character(self, bundle: dict):
-        if bundle.get("type") != "poji-character" or not isinstance(bundle.get("character"), dict):
+    def import_character(self, bundle: dict) -> dict:
+        if not isinstance(bundle, dict):
             raise ValueError("不是有效的角色包")
-        char = copy.deepcopy(bundle["character"])
-        cid = slugify(str(char.get("name") or "character")) + "-" + secrets.token_hex(2)
-        char["id"] = cid
-        for rel, info in (bundle.get("assets") or {}).items():
-            if not isinstance(info, dict) or not isinstance(info.get("data"), str):
-                continue
-            base = Path(str(rel)).name
-            new_rel = f"assets/characters/{cid}/{base}"
-            dest = safe_static_path(new_rel)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(base64.b64decode(info["data"]))
-            for key, value in (char.get("expressions") or {}).items():
-                if value == rel:
-                    char["expressions"][key] = new_rel
-            for outfit in (char.get("outfits") or []):
-                if isinstance(outfit, dict):
-                    for key, value in (outfit.get("expressions") or {}).items():
-                        if value == rel:
-                            outfit["expressions"][key] = new_rel
-            for bg in char.get("backgrounds", []):
-                if isinstance(bg, dict) and bg.get("image") == rel:
-                    bg["image"] = new_rel
-        return save_character(char)
+        if bundle.get("type") == "poji-character" and isinstance(bundle.get("character"), dict):
+            char = copy.deepcopy(bundle["character"])
+            assets = bundle.get("assets")
+        elif ("type" not in bundle and isinstance(bundle.get("name"), str) and bundle["name"].strip()
+              and bundle.keys() & {"id", "identity", "soul", "opening", "expressions", "outfits", "backgrounds"}):
+            char = copy.deepcopy(bundle)
+            assets = None
+        else:
+            raise ValueError("请选择 .poji.json 角色包或旧版角色 JSON")
+
+        if assets is None:
+            assets = {}
+        if not isinstance(assets, dict):
+            raise ValueError("角色包的素材清单格式无效")
+        if char.get("expressions") is not None and not isinstance(char["expressions"], dict):
+            raise ValueError("角色的表情格式无效")
+        if char.get("backgrounds") is None:
+            char["backgrounds"] = []
+        if not isinstance(char["backgrounds"], list):
+            raise ValueError("角色的背景格式无效")
+        char["backgrounds"] = [bg for bg in char["backgrounds"] if isinstance(bg, dict)]
+        normalize_outfits(char)
+
+        stem = slugify(str(char.get("name") or "character"))[:48]
+        with _CHARACTER_LOCK:
+            while True:
+                cid = f"{stem}-{secrets.token_hex(6)}"
+                char_path = CHAR_DIR / f"{cid}.json"
+                asset_rel = f"assets/characters/{cid}"
+                asset_dir = safe_static_path(asset_rel)
+                if asset_dir is None:
+                    raise ValueError("素材路径无效")
+                if not char_path.exists() and not asset_dir.exists():
+                    break
+            char["id"] = cid
+            if assets:
+                asset_dir.mkdir(parents=True, exist_ok=False)
+            try:
+                moved = {}
+                for index, (rel, info) in enumerate(assets.items(), 1):
+                    if not isinstance(info, dict) or not isinstance(info.get("data"), str):
+                        raise ValueError(f"角色包的第 {index} 个素材格式无效")
+                    try:
+                        content = base64.b64decode(info["data"], validate=True)
+                    except ValueError as exc:
+                        raise ValueError(f"角色包的第 {index} 个素材数据有损坏") from exc
+                    basename = re.split(r"[/\\]", rel)[-1]
+                    safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "-", basename).strip(".-")
+                    if len(safe_name) > 80:
+                        suffix = Path(safe_name).suffix[:16]
+                        safe_name = Path(safe_name).stem[:64] + suffix
+                    filename = f"{index}-{safe_name or 'asset'}"
+                    (asset_dir / filename).write_bytes(content)
+                    moved[rel] = f"{asset_rel}/{filename}"
+
+                for outfit in char["outfits"]:
+                    expressions = outfit["expressions"]
+                    for expression, rel in expressions.items():
+                        expressions[expression] = moved.get(rel, rel)
+                for bg in char["backgrounds"]:
+                    if isinstance(bg.get("image"), str):
+                        bg["image"] = moved.get(bg["image"], bg["image"])
+                return save_character(char)
+            except Exception:
+                if assets:
+                    shutil.rmtree(asset_dir, ignore_errors=True)
+                char_path.with_suffix(".json.tmp").unlink(missing_ok=True)
+                raise
 
 
 def main():
