@@ -1,6 +1,7 @@
 import copy
 import http.client
 import json
+import sys
 import tempfile
 import threading
 import time
@@ -13,6 +14,7 @@ from unittest.mock import patch
 import app
 from poji.core.agent import AgentBusy, AgentRuntime
 from poji.core.capabilities import Caller, Capability, CapabilityGateway, Schema
+from poji.core.director_worker import DIRECTOR_ID
 from poji.core.events import EventBus
 from poji.core.permissions import PermissionDenied
 from poji.core.runtime import CoreRuntime
@@ -268,3 +270,68 @@ class CoreHttpTests(unittest.TestCase):
             self.assertNotIn("PRIVATE_ROLE_A_109", json.dumps(observed[1][1]))
             self.assertNotIn("roles", app.public_settings(settings)["models"])
         self.assertNotIn("PRIVATE_ROLE_A_109", (self.data / "core-audit.log").read_text(encoding="utf-8"))
+
+    def test_director_plugin_http_lifecycle_preserves_chat_and_other_plugin(self):
+        route = "/api/core/plugins"
+        status, initial = self.request(route)
+        self.assertEqual(status, 200)
+        self.assertEqual({plugin["id"] for plugin in initial["plugins"]}, {"poji.director", "poji.task-director"})
+        self.assertEqual(self.request(route, authorized=False)[0], 403)
+        self.assertEqual(self.request(route, {"id": "custom.plugin", "action": "install"})[0], 404)
+        config = copy.deepcopy(app.DEFAULT_SETTINGS)
+        config["models"]["chat"]["api_key"] = "local-test-only"
+        config["behavior"].update({"ai_director": True, "save_history": False, "character_widget_control": False})
+        config["local_tools"]["enabled"] = False
+        calls = []
+
+        def complete(settings, messages, max_tokens=None, temperature=None):
+            calls.append(max_tokens)
+            if max_tokens == 260:
+                return '{"emotion":"开心","expression":"happy","background":{"action":"switch","id":"unavailable"}}'
+            return '{"reply":"欢迎回来","emotion":"平静","expression":"normal"}'
+
+        def chat():
+            status, data = self.request("/api/chat", {"character_id": "xia", "message": "你好"})
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["reply"], "欢迎回来")
+            self.assertNotEqual(data.get("scene"), "unavailable")
+            return data["expression"]
+
+        def change(action):
+            status, result = self.request(route, {"id": DIRECTOR_ID, "action": action})
+            self.assertEqual(status, 200, result)
+            return result["plugin"]
+
+        with patch.object(app, "load_settings", return_value=config), patch.object(app, "chat_completion", side_effect=complete), \
+                patch.object(app, "current_environment", return_value=""):
+            self.assertEqual(chat(), "happy")
+            self.assertTrue(change("stop")["enabled"])
+            self.assertEqual(chat(), "normal")
+            self.assertTrue(change("restart")["available"])
+            self.assertEqual(chat(), "happy")
+            self.assertFalse(change("disable")["enabled"])
+            self.assertEqual(chat(), "normal")
+            self.assertFalse(change("uninstall")["installed"])
+            self.assertEqual(chat(), "normal")
+            self.assertEqual(change("install")["enabled"], False)
+            self.assertEqual(chat(), "normal")
+            self.assertTrue(change("enable")["enabled"])
+            self.assertEqual(chat(), "happy")
+            self.assertEqual(calls.count(260), 3)
+            worker = self.server.core.manager._workers[DIRECTOR_ID]
+            change("stop")
+            with patch.object(worker, "_command", (sys.executable, "-u", str(app.APP_ROOT / "tests" / "fixture_plugin_worker.py"), "hang")):
+                change("restart")
+                self.assertEqual(chat(), "normal")
+                self.assertEqual(worker.health()["state"], "degraded")
+            other = next(item for item in self.server.core.plugin_snapshot()["plugins"] if item["id"] == "poji.task-director")
+            self.assertTrue(other["available"])
+            task = {"id": "director-isolation", "title": "独立待办", "character_id": "xia", "mode": "once",
+                    "due_at": int(time.time())}
+            self.assertEqual(self.request("/api/core/tasks", task)[0], 200)
+            self.assertEqual(self.request("/api/core/tasks", {
+                "id": task["id"], "occurrence": 1, "action": "complete",
+            })[0], 200)
+            feedback = self.wait_for(lambda data: data["tasks"][0]["feedback_state"] == "ready")
+            self.assertEqual(feedback["tasks"][0]["feedback_emotion"], "开心")
+        self.assertNotIn("local-test-only", (self.data / "core-audit.log").read_text(encoding="utf-8"))

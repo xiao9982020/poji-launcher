@@ -24,7 +24,7 @@ def result_for(capability: str, payload: dict) -> dict:
     return {"text": "这项待办完成啦。", "emotion": "开心"}
 
 
-def main() -> None:
+def serve(plugin_id: str, handle) -> None:
     if sys.platform.startswith("linux"):
         import resource
 
@@ -39,7 +39,8 @@ def main() -> None:
             request = decode_frame(frame)
         except (ValueError, RecursionError):
             return
-        if (request.get("plugin_id") != PLUGIN_ID or request.get("protocol_version") != PROTOCOL_VERSION
+        if (request.get("plugin_id") != plugin_id or type(request.get("protocol_version")) is not int
+                or request["protocol_version"] != PROTOCOL_VERSION
                 or not isinstance(request.get("request_id"), str) or not isinstance(request.get("trace_id"), str)):
             return
         response = {key: request[key] for key in ("plugin_id", "protocol_version", "request_id", "trace_id")}
@@ -47,12 +48,14 @@ def main() -> None:
             deadline = request.get("deadline")
             if type(deadline) not in {int, float} or time.time() >= deadline:
                 raise ValueError("expired request")
-            response["result"] = result_for(request.get("capability"), request.get("payload"))
+            response["result"] = handle(request.get("capability"), request.get("payload"))
+            encoded = encode_frame(response)
         except ValueError:
-            response["error"] = "invalid_request"
-        sys.stdout.buffer.write(encode_frame(response))
+            response.pop("result", None)
+            encoded = encode_frame({**response, "error": "invalid_request"})
+        sys.stdout.buffer.write(encoded)
         sys.stdout.buffer.flush()
 
 
 if __name__ == "__main__":
-    main()
+    serve(PLUGIN_ID, result_for)

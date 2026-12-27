@@ -7,7 +7,7 @@
   <title>Poji launcher · AI 角色对话引擎</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/css/aero.css?v=genesis-r03">
+<link rel="stylesheet" href="/css/aero.css?v=genesis-r04">
 <link rel="stylesheet" href="/css/advanced.css?v=20261220c">
 <link rel="stylesheet" href="/css/filters.css?v=20261220c">
 <link rel="stylesheet" href="/css/widgets.css?v=20261221g">
@@ -99,6 +99,7 @@
         <button class="rail-item" type="button" data-page="map"><svg class="icon"><use href="#i-map"/></svg><span>地点</span></button>
         <button class="rail-item" type="button" data-page="gallery"><svg class="icon"><use href="#i-image"/></svg><span>图库</span></button>
         <button class="rail-item" type="button" data-page="reminders"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>提醒</span><span class="reminder-count" id="reminderCount" hidden></span></button>
+        <button class="rail-item" type="button" data-page="plugins"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>插件</span></button>
         <button class="rail-item" type="button" data-page="chat-todo"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>聊天待办</span></button>
       </nav>
       <div class="rail-foot">
@@ -124,6 +125,14 @@
       </header>
 
       <div class="page-stack">
+        <section class="page page--reminders" data-page-panel="plugins" aria-labelledby="pluginsHeading">
+          <header class="page-header">
+            <div><h1 id="pluginsHeading">插件</h1><p>管理随 Poji 发布的官方插件。</p></div>
+            <button class="soft-button" type="button" id="refreshPlugins">刷新</button>
+          </header>
+          <p id="pluginStatus" class="reminder-status" role="status"></p>
+          <ul id="pluginList" class="reminder-list" aria-label="官方插件"></ul>
+        </section>
         <section class="page page--reminders" data-page-panel="reminders" aria-labelledby="remindersHeading">
           <header class="page-header">
             <div><h1 id="remindersHeading">角色提醒</h1><p>Poji 运行时检查提醒，通过所选角色反馈完成状态。</p></div>
@@ -958,7 +967,7 @@
   <div class="filter-custom">
     <div class="filter-section-head"><span>我的自定义滤镜</span><a href="/FILTERS.md" target="_blank" rel="noopener">开发文档</a></div>
     <div class="filter-custom-list" id="filterCustomList"></div>
-    <label class="filter-upload" for="filterUpload"><span>＋ 上传自定义滤镜</span><small>支持 .json / .js / .css，仅保存在本机</small></label>
+    <label class="filter-upload" for="filterUpload"><span>＋ 上传自定义滤镜</span><small>推荐声明式 .json，兼容已有 .js / .css 滤镜</small></label>
     <input type="file" id="filterUpload" accept=".json,.js,.css,application/json,text/javascript,text/css" hidden>
     <p class="filter-custom-hint">写自己的滤镜？看项目根目录 <code>FILTERS.md</code> 和 <code>examples/filters/</code>；CSS/JS 仅在本地运行，请只上传可信文件。</p>
   </div>
@@ -971,8 +980,9 @@
 <input type="file" id="narrativeInput" accept=".txt,.md,text/plain,text/markdown" hidden>
 <input type="file" id="rulesInput" accept=".txt,.md,text/plain,text/markdown" hidden>
 
-<script src="/js/app.js?v=genesis-r03"></script>
+<script src="/js/app.js?v=genesis-r04"></script>
 <script src="/js/reminders.js?v=genesis-r03"></script>
+<script src="/js/plugins.js?v=genesis-r04"></script>
 <script src="/js/advanced.js?v=20261220e"></script>
 <script src="/js/filters.js?v=20261220b"></script>
 <script src="/js/vendor/hls.min.js"></script>

@@ -1,0 +1,14 @@
+{
+  "id": "poji.task-director",
+  "name": "待办导演",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entrypoint": "poji.core.plugin_worker",
+  "dependencies": [],
+  "permissions": ["presentation.local"],
+  "capabilities": ["task.feedback"],
+  "events": ["task.completed"],
+  "ui": ["plugins.health"],
+  "blocks": [],
+  "config_schema": {"type": "object", "additionalProperties": false}
+}

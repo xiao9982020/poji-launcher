@@ -5,13 +5,17 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
+from ..services.director_plugin import DirectorPlugin
 from .agent import AgentRuntime
 from .audit import AuditLog
 from .capabilities import Caller, Capability, CapabilityGateway, Schema
+from .catalog import PluginCatalog
+from .director_worker import DIRECTOR_CAPABILITY, DIRECTOR_ID
 from .events import CURRENT_TRACE, EventBus
+from .manifest import load_manifest, ordered_manifests
 from .permissions import PermissionDenied
 from .plugin_worker import FEEDBACK_CAPABILITY, PLUGIN_ID
-from .plugins import PluginManager, PluginManifest, PluginSupervisor
+from .plugins import PluginSupervisor, PluginUnavailable
 from .state import MemoryStore, StateConflict, StateEngine
 from .tasks import TaskNotFound, TaskScheduler
 
@@ -19,32 +23,50 @@ from .tasks import TaskNotFound, TaskScheduler
 LOCAL_USER = Caller("local-user", frozenset({"task.manage"}))
 AUDITED_FIELDS = frozenset({
     "actor", "capability", "character_id", "error_type", "kind", "occurrence", "status",
-    "side_effect", "task_event", "task_id", "tool", "action", "version",
+    "side_effect", "task_event", "task_id", "tool", "action", "version", "plugin_id",
 })
 
 
 class CoreRuntime:
-    def __init__(self, data_dir: Path, root: Path, events: EventBus, load_character):
+    def __init__(self, data_dir: Path, root: Path, events: EventBus, load_character, *, image_fallback=None):
         self.events = events
         self.state = StateEngine(data_dir / "core.sqlite3")
         self.memory = MemoryStore(self.state)
         self.gateway = CapabilityGateway(events)
-        self.manager = PluginManager()
+        self.manager = PluginCatalog(self.state)
         self.agent = AgentRuntime(self.state, events, self.gateway)
         self.tasks = TaskScheduler(self.state, events, self.agent.request_action)
         self._load_character = load_character
 
-        manifest = PluginManifest(
-            PLUGIN_ID, "Poji 待办导演", "1.0.0", 1, "poji.core.plugin_worker",
-            (), frozenset(), frozenset({FEEDBACK_CAPABILITY}),
-        )
-        worker = PluginSupervisor(manifest, (sys.executable, "-B", "-s", "-m", manifest.entrypoint), root)
-        self.manager.add(worker)
+        official = Path(__file__).resolve().parents[1] / "official"
+        manifests = [
+            load_manifest(official / "task-director.json", "poji.core.plugin_worker"),
+            load_manifest(official / "director.json", "poji.core.director_worker"),
+        ]
+        expected = {PLUGIN_ID: {FEEDBACK_CAPABILITY}, DIRECTOR_ID: {DIRECTOR_CAPABILITY}}
+        if {manifest.id: manifest.capabilities for manifest in manifests} != expected:
+            raise ValueError("官方插件清单与内置能力不匹配")
+        for manifest in ordered_manifests(manifests):
+            self.manager.add(PluginSupervisor(
+                manifest, (sys.executable, "-B", "-s", "-m", manifest.entrypoint), root,
+            ))
+        self.director = DirectorPlugin(self.manager, self.gateway, events)
         self.gateway.register(Capability(
-            FEEDBACK_CAPABILITY, manifest.id, 1, "task.feedback",
+            FEEDBACK_CAPABILITY, PLUGIN_ID, 1, "task.feedback",
             Schema({"character_id": str, "occurrence": int}), Schema({"text": str, "emotion": str}),
-            "none", 3.5, lambda payload, trace, timeout: worker.submit(FEEDBACK_CAPABILITY, payload, trace, timeout),
+            "none", 3.5, lambda payload, trace, timeout: self.manager.submit(PLUGIN_ID, FEEDBACK_CAPABILITY, payload, trace, timeout),
         ))
+        self.gateway.register(Capability(
+            DIRECTOR_CAPABILITY, DIRECTOR_ID, 1, DIRECTOR_CAPABILITY,
+            Schema({"candidate": str, "character": dict}), Schema({"decision": dict}),
+            "none", 2.0, lambda payload, trace, timeout: self.manager.submit(DIRECTOR_ID, DIRECTOR_CAPABILITY, payload, trace, timeout),
+        ))
+        if image_fallback is not None:
+            self.gateway.register(Capability(
+                "image.fallback", "built-in-images", 1, "image.search",
+                Schema({"prompt": str}), None, "network", 30.0,
+                lambda payload, _trace, _timeout: image_fallback(payload["prompt"][:120]),
+            ))
         self.gateway.register(Capability(
             "task.create", "scheduler", 1, "task.manage",
             Schema({"id": str, "character_id": str, "title": str, "mode": str}, {"due_at": int, "period": int}),
@@ -100,6 +122,32 @@ class CoreRuntime:
 
     def snapshot(self) -> dict:
         return {"ok": True, "tasks": self.tasks.list(), "plugins": self.manager.status()}
+
+    def plugin_snapshot(self) -> dict:
+        return {"ok": True, "plugins": self.manager.status()}
+
+    def plugin_change(self, body: dict) -> tuple[int, dict]:
+        if not isinstance(body, dict) or set(body) != {"id", "action"} or any(type(value) is not str for value in body.values()):
+            return 400, {"ok": False, "error": "插件操作格式无效"}
+        try:
+            plugin = self.manager.change(body["id"], body["action"])
+        except LookupError as exc:
+            return 404, {"ok": False, "error": str(exc)}
+        except ValueError as exc:
+            return 409, {"ok": False, "error": str(exc)}
+        except PluginUnavailable as exc:
+            return 503, {"ok": False, "error": str(exc)}
+        self.events.emit("plugin.changed", "local-user", {
+            "plugin_id": plugin["id"], "action": body["action"], "status": plugin["state"],
+        })
+        return 200, {"ok": True, "plugin": plugin}
+
+    def fallback_image(self, prompt: str, *, authorized: bool):
+        if not authorized:
+            return None
+        return self.gateway.invoke(
+            "image.fallback", {"prompt": prompt[:120]}, Caller("image-api", frozenset({"image.search"})),
+        ).result()
 
     def mutate(self, body: dict) -> tuple[int, dict]:
         if not isinstance(body, dict):
