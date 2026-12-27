@@ -57,5 +57,20 @@
     await refresh();
   });
   el('deviceRefresh').onclick = () => run(refresh);
+  const simulator = el('edgeSimulator');
+  async function simulate(body) {
+    const { state } = await window.PojiGenesis.request('edge-simulator', body);
+    el('edgeStatus').textContent = '模拟指示灯：' + (state.output ? '亮' : '灭') +
+      (state.paused ? ' · 已暂停' : '') + (state.rule ? ' · 阈值 ' + state.rule.threshold + ' °C' : '');
+  }
+  simulator.onsubmit = event => {
+    event.preventDefault();
+    run(() => simulate({ op: 'sample', value: Number(simulator.elements.sample.value), sample: crypto.randomUUID() }));
+  };
+  el('edgeDeploy').onclick = () => run(() => simulate({ op: 'deploy', confirmed: true, rule: {
+    schema_version: 1, threshold: Number(simulator.elements.threshold.value), expires: Math.floor(Date.now() / 1000) + 3600,
+  } }));
+  el('edgePause').onclick = () => run(() => simulate({ op: 'pause', confirmed: true }));
+  el('edgeRollback').onclick = () => run(() => simulate({ op: 'rollback', confirmed: true }));
   window.PojiDevices = { open: () => run(refresh) };
 })();

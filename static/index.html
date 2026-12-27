@@ -103,6 +103,7 @@
         <button class="rail-item" type="button" data-page="plugins"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>插件</span></button>
         <button class="rail-item" type="button" data-page="workspace"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>工作台</span></button>
         <button class="rail-item" type="button" data-page="devices"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>设备</span></button>
+        <button class="rail-item" type="button" data-page="compute"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>算力</span></button>
         <button class="rail-item" type="button" data-page="chat-todo"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>聊天待办</span></button>
       </nav>
       <div class="rail-foot">
@@ -128,6 +129,27 @@
       </header>
 
       <div class="page-stack">
+        <section class="page genesis-page" data-page-panel="compute" aria-labelledby="computeTitle">
+          <header class="page-header"><div><h1 id="computeTitle">算力观测</h1><p>选择推理模式，查看节点与本轮实际路由。</p></div></header>
+          <form class="glass-card genesis-card genesis-toolbar" id="computeForm">
+            <label class="field"><span>模式</span><select name="mode">
+              <option value="cloud">云端</option><option value="hybrid">混合</option><option value="local">纯本地</option>
+            </select></label>
+            <label class="field"><span>每次最大输出 Token</span><input name="budget" type="number" min="128" max="32768" value="4096" required></label>
+            <label><input name="fallback" type="checkbox"> 混合模式允许回退到已登记节点</label>
+            <button class="primary-button">应用策略</button>
+            <button class="soft-button" id="computeRefresh" type="button">刷新</button>
+          </form>
+          <form class="glass-card genesis-card genesis-toolbar" id="computeRoleForm">
+            <label class="field"><span>角色</span><select name="role" required></select></label>
+            <label class="field"><span>混合模式路由偏好</span><select name="route">
+              <option value="default">按全局策略</option><option value="local">使用已登记节点</option>
+            </select></label>
+            <button class="soft-button">保存角色偏好</button>
+          </form>
+          <p id="computeStatus" role="status"></p>
+          <div id="computeView" class="genesis-grid"></div>
+        </section>
         <section class="page genesis-page" data-page-panel="devices" aria-labelledby="deviceTitle">
           <header class="page-header"><div><h1 id="deviceTitle">设备桥接</h1><p>已登记的本机灯光和传感器</p></div></header>
           <div class="genesis-toolbar">
@@ -136,6 +158,18 @@
           </div>
           <p id="deviceStatus" role="status"></p>
           <div id="deviceView" class="genesis-grid"></div>
+          <details class="glass-card genesis-card">
+            <summary>边缘规则模拟器</summary>
+            <form id="edgeSimulator" class="genesis-toolbar">
+              <label class="field"><span>阈值（°C）</span><input name="threshold" type="number" min="-30" max="70" value="28" required></label>
+              <label class="field"><span>当前模拟读数</span><input name="sample" type="number" min="-60" max="100" value="30" required></label>
+              <button class="soft-button" type="button" id="edgeDeploy">部署模拟规则</button>
+              <button class="primary-button">输入样本</button>
+              <button class="soft-button" type="button" id="edgePause">暂停模拟</button>
+              <button class="soft-button" type="button" id="edgeRollback">回滚模拟规则</button>
+            </form>
+            <p id="edgeStatus" role="status">模拟器仅影响虚拟指示灯。</p>
+          </details>
         </section>
         <section class="page genesis-page" data-page-panel="workspace" aria-labelledby="workspaceTitle">
           <header class="page-header"><div><h1 id="workspaceTitle">项目工作台</h1></div></header>
@@ -1040,10 +1074,11 @@
 <input type="file" id="narrativeInput" accept=".txt,.md,text/plain,text/markdown" hidden>
 <input type="file" id="rulesInput" accept=".txt,.md,text/plain,text/markdown" hidden>
 
-<script src="/js/app.js?v=genesis-r05"></script>
+<script src="/js/app.js?v=genesis-r08"></script>
 <script src="/js/genesis.js"></script>
 <script src="/js/workflows.js"></script>
 <script src="/js/devices.js"></script>
+<script src="/js/compute.js"></script>
 <script src="/js/reminders.js?v=genesis-r03"></script>
 <script src="/js/plugins.js?v=genesis-r04"></script>
 <script src="/js/advanced.js?v=genesis-r04-blocks"></script>

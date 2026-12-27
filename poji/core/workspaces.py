@@ -11,7 +11,7 @@ from .state import StateConflict
 TYPES = {
     "text": "", "stage": "roles", "tasks": "tasks", "calendar": "tasks",
     "timer": "clock", "progress": "tasks", "table": "tasks", "knowledge": "notes",
-    "files": "references", "button": "", "input": "",
+    "files": "references", "devices": "devices", "button": "", "input": "",
 }
 ACTIONS = {"task.create", "task.change", "note.add", "reference.add"}
 USER = Caller("workspace-user", frozenset({"task.manage", "workspace.edit"}))
@@ -90,6 +90,7 @@ class WorkspaceService:
         self.core = core
         self.state = core.state
         self.characters = characters
+        self.device_snapshot = None
         with self.state.transaction(write=True) as conn:
             conn.execute("""CREATE TABLE IF NOT EXISTS workspaces (
                 id TEXT PRIMARY KEY, revision INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)""")
@@ -160,7 +161,8 @@ class WorkspaceService:
         return {"tasks": self.core.tasks.list(key),
                 "notes": [item for item in notes if item["kind"] == "note.add"],
                 "references": [item for item in notes if item["kind"] == "reference.add"],
-                "roles": [{"id": row["id"], "name": row["name"]} for row in self.characters()]}
+                "roles": [{"id": row["id"], "name": row["name"]} for row in self.characters()],
+                "devices": self.device_snapshot() if self.device_snapshot else []}
 
     def add_note(self, body, kind):
         text = body["text"].strip()

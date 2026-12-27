@@ -52,7 +52,7 @@ from ..core.security import REDACTOR
 ADVANCED_BLOCK_TYPES = {
     "event_chat", "event_load", "event_manual",
     "action_open_web", "action_screenshot", "action_nearby", "action_weather",
-    "action_say", "action_wait", "action_task_ready_count",
+    "action_say", "action_wait", "action_task_ready_count", "action_device_state",
     "control_if", "control_if_else", "control_repeat", "control_stop",
     "state_set", "state_change", "state_expression", "state_scene", "state_emotion",
 }
@@ -116,6 +116,8 @@ def normalize_advanced_blocks(raw, depth: int = 0) -> list[dict]:
             block["condition"] = normalize_advanced_condition(block.get("condition"), "always")
         if btype in ("action_say",):
             block["text"] = str(block.get("text") or "")[:1200]
+        if btype == "action_device_state":
+            block["device"] = str(block.get("device") or "")[:48]
         if btype == "action_open_web":
             block["target"] = str(block.get("target") or "")[:800]
             block["mode"] = "local" if str(block.get("mode") or "widget") == "local" else "widget"
@@ -314,6 +316,7 @@ class AdvancedEngine:
         permissions: PermissionManager | None = None,
         event_bus: EventBus | None = None,
         count_ready_tasks: Callable[[str], int] | None = None,
+        read_device: Callable[[str], str] | None = None,
         check_run: Callable[[], None] | None = None,
     ) -> None:
         self._load_settings = load_settings
@@ -324,6 +327,7 @@ class AdvancedEngine:
         self._permissions = permissions
         self._event_bus = event_bus
         self._count_ready_tasks = count_ready_tasks
+        self._read_device = read_device
         self._check_run = check_run
 
     # -- permissions ------------------------------------------------------
@@ -530,6 +534,17 @@ class AdvancedEngine:
                     else:
                         rt["last_result"] = str(count)
                         log("task_ready_count", "读取待处理提醒数", f"{count} 项")
+                    continue
+                if btype == "action_device_state":
+                    rt["last_result"] = ""
+                    try:
+                        if self._read_device is None:
+                            raise ValueError("设备状态不可用")
+                        rt["last_result"] = self._read_device(str(block.get("device") or ""))
+                    except (ValueError, RuntimeError, LookupError) as exc:
+                        log("device_state", "读取已观测设备状态", str(exc)[:120], ok=False)
+                    else:
+                        log("device_state", "读取已观测设备状态", "已读取")
                     continue
                 if btype == "action_wait":
                     try:

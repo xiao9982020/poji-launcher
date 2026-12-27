@@ -1,0 +1,14 @@
+{
+  "id": "poji.device-bridge",
+  "name": "设备桥接",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entrypoint": "poji.core.device_worker",
+  "dependencies": [],
+  "permissions": ["iot.device.get-state", "iot.light.set"],
+  "capabilities": ["iot.device.get-state", "iot.light.set"],
+  "events": [],
+  "ui": ["plugins.health"],
+  "blocks": [],
+  "config_schema": {"type": "object", "additionalProperties": false}
+}

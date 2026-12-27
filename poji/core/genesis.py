@@ -7,6 +7,8 @@ from uuid import uuid4
 
 from .permissions import PermissionDenied
 from .devices import DeviceBridge
+from .compute import ComputeRouter
+from .edge_sim import EdgeSimulator
 from .state import StateConflict
 from .workspaces import WorkspaceService, decode_model, template, validate_schema
 from .workflows import WorkflowService
@@ -21,30 +23,42 @@ class GenesisService:
         self.characters = characters
         self.load_character = load_character
         self.settings = settings
-        self.model = model
-        self.workflows = WorkflowService(core, self.workspaces, settings, model, load_character)
+        self.compute = ComputeRouter(core.state, settings, core.events, model)
+        self.model = self.compute.run
+        self.workflows = WorkflowService(core, self.workspaces, settings, self.model, load_character)
         self.devices = DeviceBridge(core, root)
+        self.workspaces.device_snapshot = self.devices.workspace_snapshot
+        self.edge = EdgeSimulator(core.state)
 
     def handle(self, area, body, *, write=False):
         try:
             if write and not isinstance(body, dict):
                 raise ValueError("请求须为对象")
             operation = {"workspaces": self._workspace, "workflows": self.workflows.operate,
-                         "devices": self.devices.operate}.get(area)
+                         "devices": self.devices.operate, "compute": self._compute,
+                         "edge-simulator": lambda payload: self.edge.view() if payload is None else self.edge.update(payload)}.get(area)
             if operation is None:
                 raise LookupError("未知 Genesis 入口")
             return 200, {"ok": True, **operation(body if write else None)}
         except PermissionDenied as exc:
             return 403, {"ok": False, "error": str(exc)}
+        except KeyError:
+            return 400, {"ok": False, "error": "请求缺少必填字段"}
         except LookupError as exc:
             return 404, {"ok": False, "error": str(exc)}
         except StateConflict as exc:
             return 409, {"ok": False, "error": str(exc)}
-        except (ValueError, TypeError, KeyError, RecursionError) as exc:
+        except (ValueError, TypeError, RecursionError) as exc:
             return 400, {"ok": False, "error": str(exc)}
         except Exception as exc:
             LOG.warning("Genesis %s: %s", area, type(exc).__name__)
             return 502, {"ok": False, "error": "服务暂不可用，请查看配置后重试"}
+
+    def _compute(self, body):
+        roles = [{"id": role["id"], "name": role["name"]} for role in self.characters()]
+        if body and body.get("op") == "role-route" and not any(role["id"] == body.get("role") for role in roles):
+            raise LookupError("角色不存在")
+        return {**self.compute.operate(body), "roles": roles}
 
     def _workspace(self, body):
         store = self.workspaces
