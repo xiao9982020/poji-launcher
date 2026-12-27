@@ -1,0 +1,14 @@
+{
+  "id": "poji.local-tools",
+  "name": "本地工具适配器",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entrypoint": "poji.services.runtime_adapters",
+  "dependencies": [],
+  "permissions": ["legacy.local-tools"],
+  "capabilities": ["legacy.tool.file", "legacy.tool.desktop", "legacy.tool.map", "legacy.tool.assist"],
+  "events": ["tool.requested"],
+  "ui": ["plugins.health"],
+  "blocks": [],
+  "config_schema": {"type": "object", "additionalProperties": false}
+}

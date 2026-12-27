@@ -4,6 +4,22 @@
 
 ## [Unreleased]
 
+### Genesis R05–R08
+- 新增声明式项目工作台、受限角色工作流、设备桥接和算力观测。实际硬件、云模型与多节点验收范围见 [Genesis 验收记录](docs/GENESIS_ACCEPTANCE.md)。
+
+### Added
+- Genesis R04 接入独立的聊天导演和官方插件管理。插件可以安装、启用、停止、禁用或卸载，并查看运行健康状态。
+- 本地工具与角色积木接入官方插件开关。待办插件新增读取当前角色待处理提醒数量的积木。
+- 增加角色提醒和 Genesis R03 本地运行时。支持定时、重复和角色回复触发的待办，以及暂停、恢复、取消、重启恢复和完成反馈。
+- 加入版本化状态、角色会话追踪、能力授权与受监护的待办导演进程。
+
+### Changed
+- 整合 Genesis R02 后端模块，接入角色、会话、设置、模型、导演、积木、图像、本地工具与权限服务。首次使用本地工具时，文件访问默认受目录范围约束。
+
+### Fixed
+- 本地工具操作失败时停止后续自动操作，聊天显示未确认完成。
+- 角色包导入支持最大 128 MB 的 .poji.json 文件，也能读取旧版角色卡 JSON。不同服装使用同名图片时会各自保留，导入失败会清理本次写入的素材。
+
 ### Added
 - **MIDI 音乐小组件**：自研 SMF（Format 0/1）解析与导出；钢琴卷帘、播放/暂停/停止/进度/音量/循环；逐轨音色切换；调性检测与 MIDI 摘要；Web Audio 合成的 27 个 Roland 经典机型风格音色（SC-55 / JV-1080 / Juno-106 / D-50 / TR-808 / TB-303 / JC-120 / Jupiter-8 / SH-101 / CR-78 / TR-606 / TR-707）；13 种风格生成式编曲（citypop / lofi / synthwave / orchestral / ballad / jazz / chiptune / ambient / funk / rock / postpunk / electronic / chinese）；角色可读取 MIDI 信息，并通过 `midi.compose` 按自然语言指令编曲；导出 `.mid` 可用 DAW 继续编辑。
 - 新增 **Post-Punk 后朋克** 风格与专属音色链：Jupiter-8 Pad + JC-120 合唱清音吉他（Karplus-Strong 拨弦 + 合唱）+ Juno-106 贝斯 + OD 过载吉他 + TR-606 鼓机；关键词支持“后朋克 / post-punk / 暗潮 / 新浪潮”等，修复此前“后朋克”无对应风格而退回 Citypop、听起来不像的问题。
