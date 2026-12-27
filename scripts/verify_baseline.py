@@ -28,6 +28,7 @@ JS_FILES = (
     "static/js/reminders.js",
     "static/js/plugins.js",
     "static/js/genesis.js",
+    "static/js/workflows.js",
 )
 FORBIDDEN_TRACKED = (
     "data/settings.json", "data/ssh_known_hosts.json", "data/core.sqlite3",
