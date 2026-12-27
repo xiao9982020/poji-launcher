@@ -41,7 +41,7 @@ const state = {
   testTimer: null,
 };
 
-const PAGE_NAMES = { chat: '对话', character: '角色工作台', advanced: '高级模式', memory: '记忆', map: '地点', gallery: '图库', reminders: '提醒', plugins: '插件', workspace: '工作台', devices: '设备', 'chat-todo': '聊天待办' };
+const PAGE_NAMES = { chat: '对话', character: '角色工作台', advanced: '高级模式', memory: '记忆', map: '地点', gallery: '图库', reminders: '提醒', plugins: '插件', workspace: '工作台', devices: '设备', compute: '算力', 'chat-todo': '聊天待办' };
 const CHAT_TODO_ORIGIN = 'http://127.0.0.1:8766';
 let chatTodoTimer;
 let chatTodoConnecting = false;
@@ -3145,6 +3145,7 @@ function switchPage(page) {
   if (page === 'plugins') window.PojiPlugins?.open();
   if (page === 'workspace') window.PojiGenesis?.open();
   if (page === 'devices') window.PojiDevices?.open();
+  if (page === 'compute') window.PojiCompute?.open();
   if (page === 'memory') loadMemory();
   if (page === 'map') {
     if (!state.location) locateUser(false);

@@ -141,6 +141,12 @@
     },
     knowledge: (body, _item, data) => body.append(paragraphList(data.notes, note => note.text)),
     files: (body, _item, data) => body.append(paragraphList(data.references, note => note.text)),
+    devices: (body, _item, data) => {
+      const devices = data.devices || [];
+      body.append(devices.length ? paragraphList(devices, device =>
+        [device.name, device.room, device.value || '尚未观测', device.fresh ? '状态新鲜' : '需在设备页重新读取']
+          .filter(Boolean).join(' · ')) : element('p', '暂无已登记设备'));
+    },
     input: (body, item, _data, schema, draft) => {
       if (!draft) body.append(inputForm(item.title, '保存', (text) => act(schema, item.action, { id: crypto.randomUUID(), text })));
     },

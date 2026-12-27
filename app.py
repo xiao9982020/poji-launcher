@@ -253,15 +253,28 @@ def chat_config_for_turn(settings: dict, vision: bool = False, *, character_id: 
             config["max_tokens"] = tokens
         if type(temperature) in {int, float} and 0 <= temperature <= 2:
             config["temperature"] = temperature
+    if character_id:
+        config["_poji_role"] = character_id
     if armor_break_enabled(settings):
         config["_armor_budget"] = True
     return config
 
 
-def chat_completion(config: dict, messages: list, max_tokens: int | None = None,
-                    temperature: float | None = None):
+def _cloud_completion(config: dict, messages: list, max_tokens: int | None = None,
+                      temperature: float | None = None):
     """Compatibility facade over ModelGateway (kept patchable by existing tests)."""
     return MODEL_GATEWAY.chat(config, messages, max_tokens, temperature).text
+
+
+def chat_completion(config: dict, messages: list, max_tokens: int | None = None,
+                    temperature: float | None = None):
+    core = ACTIVE_CORE.get()
+    if core is False:
+        raise RuntimeError("算力策略服务未启动")
+    router = getattr(core, "compute", None)
+    if router is not None:
+        return router.run(config, messages, max_tokens, temperature)
+    return _cloud_completion(config, messages, max_tokens, temperature)
 
 
 def direct_character_emotion(char: dict, settings: dict, user_text: str, reply: str,
@@ -287,6 +300,13 @@ def _count_ready_tasks(role: str) -> int:
     return core.count_ready_tasks(role)
 
 
+def _read_registered_device(key: str) -> str:
+    bridge = getattr(ACTIVE_CORE.get(), "device_bridge", None)
+    if bridge is None:
+        raise ValueError("设备桥接未启动")
+    return bridge.cached_reading(key)
+
+
 def _check_advanced_run() -> None:
     core = ACTIVE_CORE.get()
     if core and core.adapters is not None:
@@ -310,6 +330,7 @@ ADVANCED_ENGINE = AdvancedEngine(
     permissions=PERMISSIONS,
     event_bus=EVENT_BUS,
     count_ready_tasks=_count_ready_tasks,
+    read_device=_read_registered_device,
     check_run=_check_advanced_run,
 )
 
@@ -406,6 +427,9 @@ def download_remote_image(image_url: str, prefix: str = "scene") -> dict:
 
 
 def generate_ai_image(prompt: str, settings: dict | None = None, timeout: int = 120) -> dict:
+    router = getattr(ACTIVE_CORE.get(), "compute", None)
+    if router is not None and router.policy["mode"] == "local":
+        raise ImagegenConfigError("纯本地模式尚未配置本地生图能力")
     return _images_generate_ai_image(prompt, settings, timeout, deps=IMAGE_DEPS)
 
 
@@ -4345,15 +4369,26 @@ class Handler(BaseHTTPRequestHandler):
             and (not write or self.headers.get("Origin") == f"http://{host}")
         )
 
+    def _reject_post_body(self):
+        """Allow an error response to reach clients with a small body in flight."""
+        self.close_connection = True
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if 0 < length <= 32 * 1024:
+                self.connection.settimeout(0.25)
+                self.rfile.read(length)
+        except (OSError, ValueError):
+            pass
+
     def _core_api(self, *, write: bool = False, plugins: bool = False):
         if not self._core_authorized(write=write):
             if write:
-                self.close_connection = True
+                self._reject_post_body()
             return self.json(403, {"ok": False, "error": "请从本机 Poji 网页访问此功能"})
         core = getattr(self.server, "core", None)
         if core is None:
             if write:
-                self.close_connection = True
+                self._reject_post_body()
             return self.json(503, {"ok": False, "error": "本机核心服务未启动"})
         if not write:
             return self.json(200, core.plugin_snapshot() if plugins else core.snapshot())
@@ -4368,12 +4403,12 @@ class Handler(BaseHTTPRequestHandler):
     def _genesis_api(self, area, *, write=False):
         if not self._core_authorized(write=write):
             if write:
-                self.close_connection = True
+                self._reject_post_body()
             return self.json(403, {"ok": False, "error": "请从本机 Poji 页面访问"})
         genesis = getattr(self.server, "genesis", None)
         if genesis is None:
             if write:
-                self.close_connection = True
+                self._reject_post_body()
             return self.json(503, {"ok": False, "error": "Genesis 服务未启动"})
         try:
             body = self.read_json(32 * 1024) if write else None
@@ -4690,7 +4725,7 @@ class Handler(BaseHTTPRequestHandler):
                         or host not in (f"127.0.0.1:{port}", f"localhost:{port}")
                         or self.headers.get("Origin") != origin
                         or self.headers.get("X-Poji-Chat-Todo") != "1"):
-                    self.close_connection = True
+                    self._reject_post_body()
                     return self.json(403, {"ok": False, "error": "请从本机 Poji 网页打开聊天待办。"})
                 body = self.read_json()
                 return self.json(200, CHAT_TODO.ensure(origin, port, isinstance(body, dict) and body.get("retry") is True))
@@ -4772,6 +4807,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(*API_ROUTES.settings_reset())
             if path == "/api/imagegen":
                 settings = load_settings()
+                router = getattr(core, "compute", None)
+                if router is not None and router.policy["mode"] == "local":
+                    return self.json(403, {"ok": False, "error": "纯本地模式尚未配置本地生图能力"})
                 prompt = str(body.get("prompt") or "").strip()
                 if not prompt:
                     return self.json(400, {"ok": False, "error": "缺少生图提示词"})
@@ -5218,6 +5256,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_chat(self, body: dict, vision: bool = False, touch: bool = False, turn=None):
         settings = load_settings()
+        router = getattr(ACTIVE_CORE.get(), "compute", None)
+        local_compute = router is not None and router.policy["mode"] == "local"
+        if local_compute:
+            settings = copy.deepcopy(settings)
+            settings["crawler"]["enabled"] = False
+            settings["imagegen"]["enabled"] = False
+            settings["local_tools"]["enabled"] = False
+            settings["behavior"]["character_widget_control"] = False
         char = load_character(str(body.get("character_id") or "xiaoyi"))
         if not char:
             return self.json(404, {"ok": False, "error": "角色不存在"})
@@ -5260,10 +5306,10 @@ class Handler(BaseHTTPRequestHandler):
         # Search only when the user turned the search toggle on or explicitly
         # wrote ###keywords###; avoid a network round-trip on every chat turn.
         explicit_search = bool(re.search(r"###\s*.+?\s*###", message or "", re.S))
-        if body.get("search") or explicit_search:
+        if not local_compute and (body.get("search") or explicit_search):
             search_results = search_context(message or "图片内容", settings)
         try:
-            environment_context = current_environment(body, settings)
+            environment_context = "" if local_compute else current_environment(body, settings)
         except Exception:
             environment_context = ""
         advanced_result = None
@@ -5356,7 +5402,7 @@ class Handler(BaseHTTPRequestHandler):
         local_browser_used = False
         system_control_on = (settings.get("behavior") or {}).get("system_control_enabled", True) is not False
         local_tools_enabled = (settings.get("local_tools") or {}).get("enabled", True)
-        preview_actions = normalize_local_actions(parsed.get("local_actions")) if not rewrite_requested else []
+        preview_actions = normalize_local_actions(parsed.get("local_actions")) if not rewrite_requested and not local_compute else []
         assist_requested = any(item.get("tool") == "assist" for item in preview_actions)
         if (not rewrite_requested and not touch and not vision and (local_tools_enabled or assist_requested)):
             desktop_ok = system_control_on and local_tools_enabled
@@ -5650,7 +5696,9 @@ def main():
         server.core = CoreRuntime(DATA_DIR, APP_ROOT, EVENT_BUS, load_character,
                                   image_fallback=lambda prompt: search_fallback_background(prompt, load_settings()),
                                   tool_registry=TOOL_REGISTRY, run_blocks=ADVANCED_ENGINE.run)
-        server.genesis = GenesisService(server.core, list_characters, load_character, load_settings, chat_completion, APP_ROOT)
+        server.genesis = GenesisService(server.core, list_characters, load_character, load_settings, _cloud_completion, APP_ROOT)
+        server.core.compute = server.genesis.compute
+        server.core.device_bridge = server.genesis.devices
         server.core.start()
     except Exception as exc:
         if server.core is not None:
