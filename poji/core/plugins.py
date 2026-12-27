@@ -33,6 +33,24 @@ class PluginManifest:
     blocks: tuple[str, ...] = ()
 
 
+class LocalProvider:
+    """Lifecycle for a trusted in-process adapter owned by the launcher."""
+
+    def __init__(self, manifest: PluginManifest):
+        self.manifest = manifest
+        self.running = False
+
+    def start(self) -> None:
+        self.running = True
+
+    def stop(self) -> None:
+        self.running = False
+
+    def health(self) -> dict:
+        return {"id": self.manifest.id, "state": "running" if self.running else "stopped",
+                "failures": 0, "reason": "", "pending": 0, "mode": "core-adapter"}
+
+
 @dataclass(frozen=True)
 class SupervisorPolicy:
     queue_limit: int = 8
@@ -80,7 +98,7 @@ class PluginSupervisor:
     def health(self) -> dict:
         with self._lock:
             return {"id": self.manifest.id, "state": self._state, "failures": self._failures,
-                    "reason": self._reason, "pending": self._pending.qsize()}
+                    "reason": self._reason, "pending": self._pending.qsize(), "mode": "worker"}
 
     def start(self) -> None:
         with self._lock:

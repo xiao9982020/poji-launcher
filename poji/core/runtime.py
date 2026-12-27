@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ..services.director_plugin import DirectorPlugin
+from ..services.runtime_adapters import BLOCKS_ID, RUN_BLOCKS, TOOL_RISKS, TOOLS_ID, RuntimeAdapters
 from .agent import AgentRuntime
 from .audit import AuditLog
 from .capabilities import Caller, Capability, CapabilityGateway, Schema
@@ -15,12 +16,14 @@ from .events import CURRENT_TRACE, EventBus
 from .manifest import load_manifest, ordered_manifests
 from .permissions import PermissionDenied
 from .plugin_worker import FEEDBACK_CAPABILITY, PLUGIN_ID
-from .plugins import PluginSupervisor, PluginUnavailable
+from .plugins import LocalProvider, PluginSupervisor, PluginUnavailable
 from .state import MemoryStore, StateConflict, StateEngine
 from .tasks import TaskNotFound, TaskScheduler
 
 
 LOCAL_USER = Caller("local-user", frozenset({"task.manage"}))
+TASK_COUNT = "task.ready-count"
+TASK_BLOCK = Caller("official-task-block", frozenset({TASK_COUNT}))
 AUDITED_FIELDS = frozenset({
     "actor", "capability", "character_id", "error_type", "kind", "occurrence", "status",
     "side_effect", "task_event", "task_id", "tool", "action", "version", "plugin_id",
@@ -28,7 +31,8 @@ AUDITED_FIELDS = frozenset({
 
 
 class CoreRuntime:
-    def __init__(self, data_dir: Path, root: Path, events: EventBus, load_character, *, image_fallback=None):
+    def __init__(self, data_dir: Path, root: Path, events: EventBus, load_character, *, image_fallback=None,
+                 tool_registry=None, run_blocks=None):
         self.events = events
         self.state = StateEngine(data_dir / "core.sqlite3")
         self.memory = MemoryStore(self.state)
@@ -43,13 +47,23 @@ class CoreRuntime:
             load_manifest(official / "task-director.json", "poji.core.plugin_worker"),
             load_manifest(official / "director.json", "poji.core.director_worker"),
         ]
-        expected = {PLUGIN_ID: {FEEDBACK_CAPABILITY}, DIRECTOR_ID: {DIRECTOR_CAPABILITY}}
+        expected = {PLUGIN_ID: {FEEDBACK_CAPABILITY, TASK_COUNT}, DIRECTOR_ID: {DIRECTOR_CAPABILITY}}
+        use_adapters = tool_registry is not None and run_blocks is not None
+        if use_adapters:
+            entrypoint = "poji.services.runtime_adapters"
+            manifests.extend(load_manifest(official / name, entrypoint) for name in ("local-tools.json", "blocks.json"))
+            expected[TOOLS_ID] = {f"legacy.tool.{name}" for name in TOOL_RISKS}
+            expected[BLOCKS_ID] = {RUN_BLOCKS}
         if {manifest.id: manifest.capabilities for manifest in manifests} != expected:
             raise ValueError("官方插件清单与内置能力不匹配")
         for manifest in ordered_manifests(manifests):
-            self.manager.add(PluginSupervisor(
-                manifest, (sys.executable, "-B", "-s", "-m", manifest.entrypoint), root,
-            ))
+            if manifest.id in {TOOLS_ID, BLOCKS_ID}:
+                self.manager.add(LocalProvider(manifest))
+            else:
+                self.manager.add(PluginSupervisor(
+                    manifest, (sys.executable, "-B", "-s", "-m", manifest.entrypoint), root,
+                ))
+        self.adapters = RuntimeAdapters(self.manager, self.gateway, tool_registry, run_blocks) if use_adapters else None
         self.director = DirectorPlugin(self.manager, self.gateway, events)
         self.gateway.register(Capability(
             FEEDBACK_CAPABILITY, PLUGIN_ID, 1, "task.feedback",
@@ -60,6 +74,10 @@ class CoreRuntime:
             DIRECTOR_CAPABILITY, DIRECTOR_ID, 1, DIRECTOR_CAPABILITY,
             Schema({"candidate": str, "character": dict}), Schema({"decision": dict}),
             "none", 2.0, lambda payload, trace, timeout: self.manager.submit(DIRECTOR_ID, DIRECTOR_CAPABILITY, payload, trace, timeout),
+        ))
+        self.gateway.register(Capability(
+            TASK_COUNT, PLUGIN_ID, 1, TASK_COUNT, Schema({"character_id": str}),
+            Schema({"count": int}), "none", 3.0, self._ready_count,
         ))
         if image_fallback is not None:
             self.gateway.register(Capability(
@@ -88,6 +106,15 @@ class CoreRuntime:
         if not character or character.get("id") != payload["character_id"]:
             raise ValueError("请选择有效的角色")
         return self.tasks.create(payload, trace)
+
+    def _ready_count(self, payload, _trace, _timeout):
+        self.manager.admit(PLUGIN_ID, TASK_COUNT)
+        return {"count": self.tasks.ready_count(payload["character_id"])}
+
+    def count_ready_tasks(self, character_id: str) -> int:
+        result = self.gateway.invoke(TASK_COUNT, {"character_id": character_id}, TASK_BLOCK,
+                                     trace_id=CURRENT_TRACE.get()).result()
+        return result["count"]
 
     def _audit_event(self, event) -> None:
         metadata = {key: value for key, value in event.payload.items()

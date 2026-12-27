@@ -215,7 +215,8 @@ class CatalogAndWidgetContractTests(unittest.TestCase):
         self.assertIn("search", app.WIDGET_ACTIONS["radio"])
 
     def test_advanced_block_catalog(self):
-        self.assertEqual(len(app.ADVANCED_BLOCK_TYPES), 18)
+        self.assertEqual(len(app.ADVANCED_BLOCK_TYPES), 19)
+        self.assertIn("action_task_ready_count", app.ADVANCED_BLOCK_TYPES)
         self.assertEqual(set(app.ADVANCED_EVENTS), {"event_chat", "event_load", "event_manual"})
         self.assertEqual(len(app.ADVANCED_CONDITION_TYPES), 8)
         self.assertEqual(app.ADVANCED_MAX_STEPS, 160)

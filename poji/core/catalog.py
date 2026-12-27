@@ -3,14 +3,14 @@ from __future__ import annotations
 
 import threading
 
-from .plugins import PluginSupervisor, PluginUnavailable
+from .plugins import LocalProvider, PluginSupervisor, PluginUnavailable
 from .state import StateEngine, StateKey
 
 
 class PluginCatalog:
     def __init__(self, state: StateEngine):
         self._state = state
-        self._workers: dict[str, PluginSupervisor] = {}
+        self._workers: dict[str, PluginSupervisor | LocalProvider] = {}
         self._records: dict[str, dict] = {}
         self._epochs: dict[str, int] = {}
         self._stopped: set[str] = set()
@@ -21,7 +21,7 @@ class PluginCatalog:
     def _key(plugin: str) -> StateKey:
         return StateKey("plugin", plugin, "installation")
 
-    def add(self, supervisor: PluginSupervisor) -> None:
+    def add(self, supervisor: PluginSupervisor | LocalProvider) -> None:
         plugin = supervisor.manifest.id
         if plugin in self._workers or not set(supervisor.manifest.dependencies).issubset(self._workers):
             raise ValueError("插件 ID 重复或依赖尚未注册")
@@ -44,8 +44,17 @@ class PluginCatalog:
 
     def submit(self, plugin: str, capability: str, payload: dict, trace: str, timeout: float):
         with self._lock:
+            self.admit(plugin, capability)
+            worker = self._workers[plugin]
+            if not isinstance(worker, PluginSupervisor):
+                raise PluginUnavailable("此能力通过核心适配器执行")
+            return worker.submit(capability, payload, trace, timeout)
+
+    def admit(self, plugin: str, capability: str) -> None:
+        with self._lock:
             self.revision(plugin)
-            return self._workers[plugin].submit(capability, payload, trace, timeout)
+            if capability not in self._workers[plugin].manifest.capabilities:
+                raise PluginUnavailable("插件没有声明此能力")
 
     def start(self):
         with self._lock:

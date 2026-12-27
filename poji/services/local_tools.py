@@ -229,7 +229,7 @@ class LocalToolService:
         return self.registry.normalize_actions(raw, clean_settings, limit=MAX_LOCAL_ACTIONS)
 
     def execute_actions(self, actions: list[dict] | None, settings: dict | None = None,
-                        context: dict | None = None) -> list[dict]:
+                        context: dict | None = None, *, dispatch=None) -> list[dict]:
         """Invoke actions through the registry, capturing per-action errors.
 
         Permissions are checked inside ``ToolRegistry.invoke`` before any side
@@ -241,7 +241,7 @@ class LocalToolService:
         results: list[dict] = []
         for action in actions or []:
             try:
-                results.append(self.registry.invoke(action, clean_settings, clean_context))
+                results.append(self.registry.invoke(action, clean_settings, clean_context, dispatch=dispatch))
             except Exception as exc:
                 results.append({
                     "ok": False,
@@ -249,6 +249,8 @@ class LocalToolService:
                     "action": str(action.get("action") or "") if isinstance(action, dict) else "",
                     "error": str(exc)[:300],
                 })
+            if dispatch is not None and results[-1].get("ok") is False:
+                break
         return results
 
     # -- file -------------------------------------------------------------
