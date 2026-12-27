@@ -161,6 +161,7 @@
   }
   async function refreshData() {
     const ticket = ++sequence;
+    document.dispatchEvent(new CustomEvent('poji-workspace', { detail: current?.schema.workspace_id || '' }));
     if (!current) { view.replaceChildren(); return; }
     const data = await api({ op: 'data', id: current.schema.workspace_id });
     if (ticket === sequence && current) render(view, current.schema, data);

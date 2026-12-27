@@ -146,6 +146,24 @@
           </details>
           <p id="workspaceStatus" role="status" class="genesis-status"></p>
           <div id="workspaceView" class="genesis-grid"></div>
+          <details class="glass-card genesis-card" id="workflowPanel" hidden>
+            <summary>角色工作流与项目记忆</summary>
+            <label class="field"><span>工作流需求</span><input id="workflowRequest" maxlength="1200"></label>
+            <label><input id="workflowConsent" type="checkbox"> 将本次需求交给已配置模型</label>
+            <div class="genesis-toolbar">
+              <button class="soft-button" id="workflowTemplate" type="button">加载模板</button>
+              <button class="soft-button" id="workflowPropose" type="button">生成积木提案</button>
+              <button class="soft-button" id="workflowReview" type="button">选两位角色提供建议</button>
+            </div>
+            <label class="field"><span>待办规则 JSON</span><textarea id="workflowDraft" rows="5"></textarea></label>
+            <div class="genesis-toolbar">
+              <button class="primary-button" id="workflowSave" type="button">校验并安装</button>
+              <button class="soft-button" id="workflowToggle" type="button" disabled>启用</button>
+              <button class="soft-button" id="workflowRefresh" type="button">刷新记录</button>
+            </div>
+            <p id="workflowStatus" role="status"></p>
+            <ul id="workflowFacts"></ul>
+          </details>
           <details id="workspaceDraftPanel" class="glass-card genesis-card" hidden>
             <summary>布局草案与版本</summary>
             <label class="field"><span>声明式布局 JSON</span><textarea id="workspaceDraft" rows="9" spellcheck="false"></textarea></label>
@@ -1014,6 +1032,7 @@
 
 <script src="/js/app.js?v=genesis-r05"></script>
 <script src="/js/genesis.js"></script>
+<script src="/js/workflows.js"></script>
 <script src="/js/reminders.js?v=genesis-r03"></script>
 <script src="/js/plugins.js?v=genesis-r04"></script>
 <script src="/js/advanced.js?v=genesis-r04-blocks"></script>
