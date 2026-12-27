@@ -27,6 +27,7 @@ JS_FILES = (
     "static/js/midi.js", "static/js/tv.js", "static/js/radio.js", "static/js/ssh.js",
     "static/js/reminders.js",
     "static/js/plugins.js",
+    "static/js/genesis.js",
 )
 FORBIDDEN_TRACKED = (
     "data/settings.json", "data/ssh_known_hosts.json", "data/core.sqlite3",
@@ -129,7 +130,7 @@ def main() -> int:
         routes = {m: handler_paths(m) for m in ("do_GET", "do_POST", "do_DELETE")}
         add(
             "API inventory",
-            len(routes["do_GET"]) == 23 and len(routes["do_POST"]) == 30 and len(routes["do_DELETE"]) == 1,
+            len(routes["do_GET"]) == 24 and len(routes["do_POST"]) == 31 and len(routes["do_DELETE"]) == 1,
             f"GET={len(routes['do_GET'])} POST={len(routes['do_POST'])} DELETE={len(routes['do_DELETE'])}",
         )
         add(

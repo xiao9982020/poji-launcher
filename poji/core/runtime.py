@@ -87,7 +87,7 @@ class CoreRuntime:
             ))
         self.gateway.register(Capability(
             "task.create", "scheduler", 1, "task.manage",
-            Schema({"id": str, "character_id": str, "title": str, "mode": str}, {"due_at": int, "period": int}),
+            Schema({"id": str, "character_id": str, "title": str, "mode": str}, {"due_at": int, "period": int, "workspace": str}),
             None, "local_state", 3.0, lambda payload, trace, _timeout: self._create_task(payload, trace),
         ))
         self.gateway.register(Capability(
@@ -179,6 +179,8 @@ class CoreRuntime:
     def mutate(self, body: dict) -> tuple[int, dict]:
         if not isinstance(body, dict):
             return 400, {"ok": False, "error": "待办请求必须是 JSON 对象"}
+        if "workspace" in body:
+            return 400, {"ok": False, "error": "请从所属工作台添加待办"}
         name = "task.create" if "title" in body else "task.change"
         trace = uuid4().hex
         try:
