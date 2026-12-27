@@ -179,7 +179,8 @@ class CoreHttpTests(unittest.TestCase):
         self.data = Path(resources.enter_context(tempfile.TemporaryDirectory()))
         self.bus = EventBus()
         self.server = app.PojiHTTPServer(("127.0.0.1", 0), app.Handler)
-        self.server.core = CoreRuntime(self.data, app.APP_ROOT, self.bus, app.load_character)
+        self.server.core = CoreRuntime(self.data, app.APP_ROOT, self.bus, app.load_character,
+                                       tool_registry=app.TOOL_REGISTRY, run_blocks=app.ADVANCED_ENGINE.run)
         self.server.core.start()
         thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
@@ -275,7 +276,8 @@ class CoreHttpTests(unittest.TestCase):
         route = "/api/core/plugins"
         status, initial = self.request(route)
         self.assertEqual(status, 200)
-        self.assertEqual({plugin["id"] for plugin in initial["plugins"]}, {"poji.director", "poji.task-director"})
+        self.assertEqual({plugin["id"] for plugin in initial["plugins"]},
+                         {"poji.director", "poji.task-director", "poji.local-tools", "poji.blocks"})
         self.assertEqual(self.request(route, authorized=False)[0], 403)
         self.assertEqual(self.request(route, {"id": "custom.plugin", "action": "install"})[0], 404)
         config = copy.deepcopy(app.DEFAULT_SETTINGS)
@@ -335,3 +337,54 @@ class CoreHttpTests(unittest.TestCase):
             feedback = self.wait_for(lambda data: data["tasks"][0]["feedback_state"] == "ready")
             self.assertEqual(feedback["tasks"][0]["feedback_emotion"], "开心")
         self.assertNotIn("local-test-only", (self.data / "core-audit.log").read_text(encoding="utf-8"))
+
+    def test_official_count_block_is_role_scoped_and_obeys_plugin_lifecycle(self):
+        for role in ("xia", "xiaoyi"):
+            self.assertEqual(self.request("/api/core/tasks", {
+                "id": "scoped-count-" + role, "title": "角色专属提醒", "character_id": role,
+                "mode": "once", "due_at": int(time.time()),
+            })[0], 200)
+        self.wait_for(lambda snapshot: all(task["status"] == "ready" for task in snapshot["tasks"]))
+        with patch.object(app, "load_character", return_value={
+            "id": "xia", "name": "小夏", "advanced": {"enabled": True, "blocks": [
+                {"type": "action_task_ready_count"}, {"type": "action_say", "text": "数量={{result}}"},
+            ]},
+        }):
+            route = "/api/advanced/run"
+            payload = {"character_id": "xia"}
+            status, result = self.request(route, payload)
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["advanced"]["say"], ["数量=1"])
+            self.assertEqual(self.request("/api/core/plugins", {"id": "poji.task-director", "action": "disable"})[0], 200)
+            status, result = self.request(route, payload)
+            self.assertEqual(status, 200, result)
+            self.assertFalse(result["advanced"]["logs"][0]["ok"])
+            self.assertEqual(result["advanced"]["say"], ["数量="])
+            self.assertEqual(self.request("/api/core/plugins", {"id": "poji.blocks", "action": "disable"})[0], 200)
+            self.assertEqual(self.request(route, payload)[0], 503)
+
+    def test_local_adapter_passes_existing_file_gate_and_stops_when_disabled(self):
+        root = self.data / "allowed"
+        root.mkdir()
+        (root / "note.txt").write_text("admitted test", encoding="utf-8")
+        settings = {"local_tools": {"root": str(root), "allow_any_path": False}}
+        adapters = self.server.core.adapters
+
+        def read(path):
+            return app.LOCAL_TOOLS.execute_actions(
+                [{"tool": "file", "action": "read", "path": path}], settings, dispatch=adapters.tool,
+            )[0]
+
+        self.assertTrue(read("note.txt")["ok"])
+        self.assertFalse(read("../outside.txt")["ok"])
+        approved = [event for event in self.bus.recent() if event.event_type == "capability.authorized"
+                    and event.payload.get("capability") == "legacy.tool.file"]
+        self.assertEqual(len(approved), 1)
+        batch = app.LOCAL_TOOLS.execute_actions(
+            [{"tool": "file", "action": "read", "path": path} for path in ("../outside.txt", "note.txt")],
+            settings, dispatch=adapters.tool,
+        )
+        self.assertEqual(len(batch), 1)
+        self.assertFalse(batch[0]["ok"])
+        self.assertEqual(self.request("/api/core/plugins", {"id": "poji.local-tools", "action": "disable"})[0], 200)
+        self.assertFalse(read("note.txt")["ok"])

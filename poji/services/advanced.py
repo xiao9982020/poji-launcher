@@ -52,7 +52,7 @@ from ..core.security import REDACTOR
 ADVANCED_BLOCK_TYPES = {
     "event_chat", "event_load", "event_manual",
     "action_open_web", "action_screenshot", "action_nearby", "action_weather",
-    "action_say", "action_wait",
+    "action_say", "action_wait", "action_task_ready_count",
     "control_if", "control_if_else", "control_repeat", "control_stop",
     "state_set", "state_change", "state_expression", "state_scene", "state_emotion",
 }
@@ -313,6 +313,8 @@ class AdvancedEngine:
         capture_understanding: Callable[[dict, str, bool], dict],
         permissions: PermissionManager | None = None,
         event_bus: EventBus | None = None,
+        count_ready_tasks: Callable[[str], int] | None = None,
+        check_run: Callable[[], None] | None = None,
     ) -> None:
         self._load_settings = load_settings
         self._execute_local_actions = execute_local_actions
@@ -321,6 +323,8 @@ class AdvancedEngine:
         self._capture_understanding = capture_understanding
         self._permissions = permissions
         self._event_bus = event_bus
+        self._count_ready_tasks = count_ready_tasks
+        self._check_run = check_run
 
     # -- permissions ------------------------------------------------------
 
@@ -434,6 +438,8 @@ class AdvancedEngine:
             return entry
 
         def bump() -> None:
+            if self._check_run is not None:
+                self._check_run()
             rt["steps"] += 1
             if rt["steps"] > ADVANCED_MAX_STEPS:
                 raise AdvancedStop("程序步数超过上限，已安全停止")
@@ -512,6 +518,18 @@ class AdvancedEngine:
                         rt["say"].append(text)
                         rt["last_result"] = text
                         log("say", "说一句话", text)
+                    continue
+                if btype == "action_task_ready_count":
+                    rt["last_result"] = ""
+                    try:
+                        if self._count_ready_tasks is None:
+                            raise RuntimeError("待办积木暂不可用")
+                        count = self._count_ready_tasks(str(char.get("id") or ""))
+                    except Exception as exc:
+                        log("task_ready_count", "读取待处理提醒数", str(exc)[:300], ok=False)
+                    else:
+                        rt["last_result"] = str(count)
+                        log("task_ready_count", "读取待处理提醒数", f"{count} 项")
                     continue
                 if btype == "action_wait":
                     try:

@@ -91,7 +91,7 @@ class ToolRegistry:
         else:
             self._permissions.check_tool(spec.name, str(action.get("action") or ""), settings)
 
-    def invoke(self, action: dict, settings: dict, context: dict | None = None) -> dict:
+    def invoke(self, action: dict, settings: dict, context: dict | None = None, *, dispatch=None) -> dict:
         """Validate, authorize and execute one normalized tool action.
 
         Raises on authorization/validation/execution errors; events are emitted
@@ -119,7 +119,8 @@ class ToolRegistry:
             raise
         started = __import__("time").monotonic()
         try:
-            result = spec.execute(clean, settings or {}, context or {})
+            result = (dispatch(spec, clean, settings or {}, context or {}) if dispatch is not None
+                      else spec.execute(clean, settings or {}, context or {}))
             if not isinstance(result, dict):
                 result = {"ok": True, "result": result}
         except Exception as exc:
