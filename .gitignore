@@ -18,6 +18,9 @@ runtime/
 .env.*
 *.key
 data/settings.json
+data/core.sqlite3*
+data/iot.local.json
+data/compute.local.json
 data/sessions/*.json
 data/stories/*.md
 data/errors.log

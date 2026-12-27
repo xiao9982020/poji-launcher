@@ -7,10 +7,11 @@
   <title>Poji launcher · AI 角色对话引擎</title>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="stylesheet" href="/css/aero.css?v=20261221-todo">
+<link rel="stylesheet" href="/css/aero.css?v=genesis-r04">
 <link rel="stylesheet" href="/css/advanced.css?v=20261220c">
 <link rel="stylesheet" href="/css/filters.css?v=20261220c">
 <link rel="stylesheet" href="/css/widgets.css?v=20261221g">
+<link rel="stylesheet" href="/css/genesis.css">
 </head>
 <body>
 <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -98,6 +99,11 @@
         <button class="rail-item" type="button" data-page="memory"><svg class="icon"><use href="#i-book"/></svg><span>记忆</span></button>
         <button class="rail-item" type="button" data-page="map"><svg class="icon"><use href="#i-map"/></svg><span>地点</span></button>
         <button class="rail-item" type="button" data-page="gallery"><svg class="icon"><use href="#i-image"/></svg><span>图库</span></button>
+        <button class="rail-item" type="button" data-page="reminders"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>提醒</span><span class="reminder-count" id="reminderCount" hidden></span></button>
+        <button class="rail-item" type="button" data-page="plugins"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>插件</span></button>
+        <button class="rail-item" type="button" data-page="workspace"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>工作台</span></button>
+        <button class="rail-item" type="button" data-page="devices"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>设备</span></button>
+        <button class="rail-item" type="button" data-page="compute"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>算力</span></button>
         <button class="rail-item" type="button" data-page="chat-todo"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>聊天待办</span></button>
       </nav>
       <div class="rail-foot">
@@ -123,6 +129,121 @@
       </header>
 
       <div class="page-stack">
+        <section class="page genesis-page" data-page-panel="compute" aria-labelledby="computeTitle">
+          <header class="page-header"><div><h1 id="computeTitle">算力观测</h1><p>选择推理模式，查看节点与本轮实际路由。</p></div></header>
+          <form class="glass-card genesis-card genesis-toolbar" id="computeForm">
+            <label class="field"><span>模式</span><select name="mode">
+              <option value="cloud">云端</option><option value="hybrid">混合</option><option value="local">纯本地</option>
+            </select></label>
+            <label class="field"><span>每次最大输出 Token</span><input name="budget" type="number" min="128" max="32768" value="4096" required></label>
+            <label><input name="fallback" type="checkbox"> 混合模式允许回退到已登记节点</label>
+            <button class="primary-button">应用策略</button>
+            <button class="soft-button" id="computeRefresh" type="button">刷新</button>
+          </form>
+          <form class="glass-card genesis-card genesis-toolbar" id="computeRoleForm">
+            <label class="field"><span>角色</span><select name="role" required></select></label>
+            <label class="field"><span>混合模式路由偏好</span><select name="route">
+              <option value="default">按全局策略</option><option value="local">使用已登记节点</option>
+            </select></label>
+            <button class="soft-button">保存角色偏好</button>
+          </form>
+          <p id="computeStatus" role="status"></p>
+          <div id="computeView" class="genesis-grid"></div>
+        </section>
+        <section class="page genesis-page" data-page-panel="devices" aria-labelledby="deviceTitle">
+          <header class="page-header"><div><h1 id="deviceTitle">设备桥接</h1><p>已登记的本机灯光和传感器</p></div></header>
+          <div class="genesis-toolbar">
+            <button id="deviceRefresh" class="soft-button" type="button">刷新设备</button>
+            <button id="deviceStop" class="soft-button" type="button">暂停控制</button>
+          </div>
+          <p id="deviceStatus" role="status"></p>
+          <div id="deviceView" class="genesis-grid"></div>
+          <details class="glass-card genesis-card">
+            <summary>边缘规则模拟器</summary>
+            <form id="edgeSimulator" class="genesis-toolbar">
+              <label class="field"><span>阈值（°C）</span><input name="threshold" type="number" min="-30" max="70" value="28" required></label>
+              <label class="field"><span>当前模拟读数</span><input name="sample" type="number" min="-60" max="100" value="30" required></label>
+              <button class="soft-button" type="button" id="edgeDeploy">部署模拟规则</button>
+              <button class="primary-button">输入样本</button>
+              <button class="soft-button" type="button" id="edgePause">暂停模拟</button>
+              <button class="soft-button" type="button" id="edgeRollback">回滚模拟规则</button>
+            </form>
+            <p id="edgeStatus" role="status">模拟器仅影响虚拟指示灯。</p>
+          </details>
+        </section>
+        <section class="page genesis-page" data-page-panel="workspace" aria-labelledby="workspaceTitle">
+          <header class="page-header"><div><h1 id="workspaceTitle">项目工作台</h1></div></header>
+          <div class="genesis-toolbar">
+            <label class="field"><span>工作台</span><select id="workspaceSelect"><option value="">选择工作台</option></select></label>
+            <button class="primary-button" type="button" id="workspaceNew">新建模板</button>
+            <button class="soft-button" type="button" id="workspaceEdit">编辑布局</button>
+            <button class="soft-button" type="button" id="workspaceCopy">复制布局</button>
+            <button class="soft-button" type="button" id="workspaceDelete">删除</button>
+          </div>
+          <details class="glass-card genesis-card">
+            <summary>从需求生成工作台</summary>
+            <form id="workspacePropose" class="genesis-form">
+              <label class="field"><span>本次项目需求</span><input name="request" maxlength="1200" required placeholder="例如，帮我管理开发项目"></label>
+              <label><input type="checkbox" name="authorize" required> 将本次需求交给已配置模型</label>
+              <button class="primary-button">生成提案</button>
+            </form>
+          </details>
+          <p id="workspaceStatus" role="status" class="genesis-status"></p>
+          <div id="workspaceView" class="genesis-grid"></div>
+          <details class="glass-card genesis-card" id="workflowPanel" hidden>
+            <summary>角色工作流与项目记忆</summary>
+            <label class="field"><span>工作流需求</span><input id="workflowRequest" maxlength="1200"></label>
+            <label><input id="workflowConsent" type="checkbox"> 将本次需求交给已配置模型</label>
+            <div class="genesis-toolbar">
+              <button class="soft-button" id="workflowTemplate" type="button">加载模板</button>
+              <button class="soft-button" id="workflowPropose" type="button">生成积木提案</button>
+              <button class="soft-button" id="workflowReview" type="button">选两位角色提供建议</button>
+            </div>
+            <label class="field"><span>待办规则 JSON</span><textarea id="workflowDraft" rows="5"></textarea></label>
+            <div class="genesis-toolbar">
+              <button class="primary-button" id="workflowSave" type="button">校验并安装</button>
+              <button class="soft-button" id="workflowToggle" type="button" disabled>启用</button>
+              <button class="soft-button" id="workflowRefresh" type="button">刷新记录</button>
+            </div>
+            <p id="workflowStatus" role="status"></p>
+            <ul id="workflowFacts"></ul>
+          </details>
+          <details id="workspaceDraftPanel" class="glass-card genesis-card" hidden>
+            <summary>布局草案与版本</summary>
+            <label class="field"><span>声明式布局 JSON</span><textarea id="workspaceDraft" rows="9" spellcheck="false"></textarea></label>
+            <div class="genesis-toolbar">
+              <label class="field"><span>历史版本</span><select id="workspaceHistory"><option value="">当前草案</option></select></label>
+              <button class="soft-button" type="button" id="workspacePreview">校验并预览</button>
+              <button class="primary-button" type="button" id="workspaceSave" disabled>确认保存</button>
+            </div>
+            <div id="workspacePreviewView" class="genesis-grid"></div>
+          </details>
+        </section>
+        <section class="page page--reminders" data-page-panel="plugins" aria-labelledby="pluginsHeading">
+          <header class="page-header">
+            <div><h1 id="pluginsHeading">插件</h1><p>管理随 Poji 发布的官方插件。</p></div>
+            <button class="soft-button" type="button" id="refreshPlugins">刷新</button>
+          </header>
+          <p id="pluginStatus" class="reminder-status" role="status"></p>
+          <ul id="pluginList" class="reminder-list" aria-label="官方插件"></ul>
+        </section>
+        <section class="page page--reminders" data-page-panel="reminders" aria-labelledby="remindersHeading">
+          <header class="page-header">
+            <div><h1 id="remindersHeading">角色提醒</h1><p>Poji 运行时检查提醒，通过所选角色反馈完成状态。</p></div>
+          </header>
+          <form id="reminderForm" class="glass-card reminder-form">
+            <label class="field reminder-title"><span>待办</span><input id="reminderTitle" type="text" maxlength="160" required></label>
+            <label class="field"><span>角色</span><select id="reminderRole" required></select></label>
+            <label class="field"><span>触发方式</span><select id="reminderMode">
+              <option value="once">到点一次</option><option value="interval">定期重复</option><option value="event">角色下次回复时</option>
+            </select></label>
+            <label class="field" id="reminderDueField"><span>提醒时间</span><input id="reminderDue" type="datetime-local" required></label>
+            <label class="field" id="reminderPeriodField" hidden><span>间隔（分钟）</span><input id="reminderPeriod" type="number" min="1" max="525600" step="1" value="60" disabled></label>
+            <button class="primary-button" type="submit">添加待办</button>
+          </form>
+          <p id="reminderStatus" class="reminder-status" role="status"></p>
+          <ul id="reminderList" class="reminder-list" aria-label="本机待办"></ul>
+        </section>
         <section class="page page--chat-todo" data-page-panel="chat-todo" aria-label="聊天待办">
           <div class="chat-todo-connecting" id="chatTodoConnection">
             <div class="chat-todo-connecting__icon" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></div>
@@ -275,7 +396,7 @@
               <div class="card-head"><span class="card-title">角色库</span><span class="card-badge" id="characterCount">0</span></div>
               <div class="character-list" id="characterList"></div>
               <button class="wide-button" type="button" id="newCharacterButton"><svg class="icon"><use href="#i-plus"/></svg>新建空白角色</button>
-              <p class="hint">导入格式为 `.poji.json` 的完整角色包。</p>
+              <p class="hint">支持含素材的 .poji.json 角色包和旧版 .json 角色卡，文件最大 128 MB。</p>
             </aside>
             <div class="glass-card editor-panel">
               <div class="editor-titlebar">
@@ -940,7 +1061,7 @@
   <div class="filter-custom">
     <div class="filter-section-head"><span>我的自定义滤镜</span><a href="/FILTERS.md" target="_blank" rel="noopener">开发文档</a></div>
     <div class="filter-custom-list" id="filterCustomList"></div>
-    <label class="filter-upload" for="filterUpload"><span>＋ 上传自定义滤镜</span><small>支持 .json / .js / .css，仅保存在本机</small></label>
+    <label class="filter-upload" for="filterUpload"><span>＋ 上传自定义滤镜</span><small>推荐声明式 .json，兼容已有 .js / .css 滤镜</small></label>
     <input type="file" id="filterUpload" accept=".json,.js,.css,application/json,text/javascript,text/css" hidden>
     <p class="filter-custom-hint">写自己的滤镜？看项目根目录 <code>FILTERS.md</code> 和 <code>examples/filters/</code>；CSS/JS 仅在本地运行，请只上传可信文件。</p>
   </div>
@@ -953,8 +1074,14 @@
 <input type="file" id="narrativeInput" accept=".txt,.md,text/plain,text/markdown" hidden>
 <input type="file" id="rulesInput" accept=".txt,.md,text/plain,text/markdown" hidden>
 
-<script src="/js/app.js?v=20261223-armor-stable"></script>
-<script src="/js/advanced.js?v=20261220e"></script>
+<script src="/js/app.js?v=genesis-r08"></script>
+<script src="/js/genesis.js"></script>
+<script src="/js/workflows.js"></script>
+<script src="/js/devices.js"></script>
+<script src="/js/compute.js"></script>
+<script src="/js/reminders.js?v=genesis-r03"></script>
+<script src="/js/plugins.js?v=genesis-r04"></script>
+<script src="/js/advanced.js?v=genesis-r04-blocks"></script>
 <script src="/js/filters.js?v=20261220b"></script>
 <script src="/js/vendor/hls.min.js"></script>
 <script src="/js/midi.js?v=20261221e"></script>

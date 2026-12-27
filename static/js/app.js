@@ -41,7 +41,7 @@ const state = {
   testTimer: null,
 };
 
-const PAGE_NAMES = { chat: '对话', character: '角色工作台', advanced: '高级模式', memory: '记忆', map: '地点', gallery: '图库', 'chat-todo': '聊天待办' };
+const PAGE_NAMES = { chat: '对话', character: '角色工作台', advanced: '高级模式', memory: '记忆', map: '地点', gallery: '图库', reminders: '提醒', plugins: '插件', workspace: '工作台', devices: '设备', compute: '算力', 'chat-todo': '聊天待办' };
 const CHAT_TODO_ORIGIN = 'http://127.0.0.1:8766';
 let chatTodoTimer;
 let chatTodoConnecting = false;
@@ -71,7 +71,7 @@ function icon(name, cls = 'icon') {
 
 async function api(path, options = {}) {
   const opts = { ...options, headers: { ...(options.headers || {}) } };
-  if (opts.body && typeof opts.body !== 'string') {
+  if (opts.body && typeof opts.body !== 'string' && !(opts.body instanceof Blob)) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(opts.body);
   }
@@ -173,6 +173,10 @@ async function init() {
     try { window.PojiTv?.init?.(); } catch (error) { console.warn('tv init failed', error); }
 try { window.PojiRadio?.init?.(); } catch (error) { console.warn('radio init failed', error); }
 try { window.PojiSsh?.init?.(); } catch (error) { console.warn('ssh init failed', error); }
+    window.PojiReminders?.init({
+      characters: () => state.characters,
+      currentRole: () => state.character?.id,
+    });
     scheduleIdleTimer();
     setInterval(() => {
       if (document.visibilityState === 'visible' && state.location) {
@@ -3137,6 +3141,11 @@ function switchPage(page) {
   $('.main-area').classList.toggle('show-chat-todo', page === 'chat-todo');
   $('#pageLabel').textContent = PAGE_NAMES[page];
   if (page === 'chat-todo' && !$('#chatTodoFrame').hasAttribute('src')) connectChatTodo();
+  if (page === 'reminders') window.PojiReminders?.open();
+  if (page === 'plugins') window.PojiPlugins?.open();
+  if (page === 'workspace') window.PojiGenesis?.open();
+  if (page === 'devices') window.PojiDevices?.open();
+  if (page === 'compute') window.PojiCompute?.open();
   if (page === 'memory') loadMemory();
   if (page === 'map') {
     if (!state.location) locateUser(false);
@@ -4044,20 +4053,27 @@ async function deleteCharacter() {
 }
 
 async function importCharacter(event) {
-  const file = event.target.files?.[0];
+  const input = event.target;
+  const file = input.files?.[0];
   if (!file) return;
+  input.disabled = true;
   try {
-    const text = await file.text();
-    const bundle = JSON.parse(text);
-    const data = await api('/api/characters/import', { method: 'POST', body: bundle });
+    if (file.size > 128 * 1024 * 1024) throw new Error('角色文件超过 128 MB');
+    const data = await api('/api/characters/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: file,
+    });
     await refreshCharacters();
     await loadCharacter(data.character.id);
     closeModal('library');
     toast('角色包已导入');
   } catch (error) {
     toast(`导入失败：${error.message}`, 'error');
+  } finally {
+    input.value = '';
+    input.disabled = false;
   }
-  event.target.value = '';
 }
 
 async function refreshCharacters() {
