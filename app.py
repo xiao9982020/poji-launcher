@@ -307,6 +307,17 @@ def _read_registered_device(key: str) -> str:
     return bridge.cached_reading(key)
 
 
+def _local_compute_only() -> bool:
+    router = getattr(ACTIVE_CORE.get(), "compute", None)
+    return router is not None and router.policy["mode"] == "local"
+
+
+def _automation_lookup(provider, *args, **kwargs):
+    if _local_compute_only():
+        raise PermissionDenied("纯本地算力模式暂停积木的联网查询")
+    return provider(*args, **kwargs)
+
+
 def _check_advanced_run() -> None:
     core = ACTIVE_CORE.get()
     if core and core.adapters is not None:
@@ -324,8 +335,8 @@ def _check_desktop_provider() -> None:
 ADVANCED_ENGINE = AdvancedEngine(
     load_settings=lambda: load_settings(),
     execute_local_actions=lambda actions, settings, ctx: execute_local_actions(actions, settings, ctx),
-    nearby_landmarks=lambda *args, **kwargs: nearby_landmarks(*args, **kwargs),
-    weather_cached=lambda *args, **kwargs: weather_cached(*args, **kwargs),
+    nearby_landmarks=lambda *args, **kwargs: _automation_lookup(nearby_landmarks, *args, **kwargs),
+    weather_cached=lambda *args, **kwargs: _automation_lookup(weather_cached, *args, **kwargs),
     capture_understanding=lambda settings, prompt, use_vision: advanced_capture_understanding(settings, prompt, use_vision),
     permissions=PERMISSIONS,
     event_bus=EVENT_BUS,
@@ -3309,6 +3320,8 @@ def current_environment(body: dict, settings: dict) -> str:
         zone_label = "系统本地时间"
     weekdays = "一二三四五六日"
     date_text = f"{now.year}年{now.month}月{now.day}日 星期{weekdays[now.weekday()]} {now.strftime('%H:%M')}"
+    if _local_compute_only():
+        return f"当前日期时间：{date_text}（{zone_label}）"
     map_cfg = settings.get("map") or {}
     lat = body.get("lat") if body.get("lat") is not None else map_cfg.get("default_lat", 30.5833)
     lon = body.get("lon") if body.get("lon") is not None else map_cfg.get("default_lon", 114.2667)
@@ -5178,7 +5191,7 @@ class Handler(BaseHTTPRequestHandler):
                     parsed["expression"] = directed["expression"]
         except Exception as e:
             return self.json(500, {"ok": False, "error": str(e)})
-        parsed["widget_actions"] = normalize_widget_actions(parsed.get("widget_actions")) if settings.get("behavior", {}).get("character_widget_control", True) else []
+        parsed["widget_actions"] = normalize_widget_actions(parsed.get("widget_actions")) if settings.get("behavior", {}).get("character_widget_control", True) and not _local_compute_only() else []
         parsed["widget_actions"] = filter_ssh_action_credentials(parsed.get("widget_actions") or [], "")
         if kind == "video":
             parsed["widget_actions"] = []
@@ -5256,8 +5269,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_chat(self, body: dict, vision: bool = False, touch: bool = False, turn=None):
         settings = load_settings()
-        router = getattr(ACTIVE_CORE.get(), "compute", None)
-        local_compute = router is not None and router.policy["mode"] == "local"
+        local_compute = _local_compute_only()
         if local_compute:
             settings = copy.deepcopy(settings)
             settings["crawler"]["enabled"] = False
