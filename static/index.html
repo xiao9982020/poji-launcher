@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/css/advanced.css?v=20261220c">
 <link rel="stylesheet" href="/css/filters.css?v=20261220c">
 <link rel="stylesheet" href="/css/widgets.css?v=20261221g">
+<link rel="stylesheet" href="/css/genesis.css">
 </head>
 <body>
 <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -100,6 +101,7 @@
         <button class="rail-item" type="button" data-page="gallery"><svg class="icon"><use href="#i-image"/></svg><span>图库</span></button>
         <button class="rail-item" type="button" data-page="reminders"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>提醒</span><span class="reminder-count" id="reminderCount" hidden></span></button>
         <button class="rail-item" type="button" data-page="plugins"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>插件</span></button>
+        <button class="rail-item" type="button" data-page="workspace"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg><span>工作台</span></button>
         <button class="rail-item" type="button" data-page="chat-todo"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>聊天待办</span></button>
       </nav>
       <div class="rail-foot">
@@ -125,6 +127,36 @@
       </header>
 
       <div class="page-stack">
+        <section class="page genesis-page" data-page-panel="workspace" aria-labelledby="workspaceTitle">
+          <header class="page-header"><div><h1 id="workspaceTitle">项目工作台</h1></div></header>
+          <div class="genesis-toolbar">
+            <label class="field"><span>工作台</span><select id="workspaceSelect"><option value="">选择工作台</option></select></label>
+            <button class="primary-button" type="button" id="workspaceNew">新建模板</button>
+            <button class="soft-button" type="button" id="workspaceEdit">编辑布局</button>
+            <button class="soft-button" type="button" id="workspaceCopy">复制布局</button>
+            <button class="soft-button" type="button" id="workspaceDelete">删除</button>
+          </div>
+          <details class="glass-card genesis-card">
+            <summary>从需求生成工作台</summary>
+            <form id="workspacePropose" class="genesis-form">
+              <label class="field"><span>本次项目需求</span><input name="request" maxlength="1200" required placeholder="例如，帮我管理开发项目"></label>
+              <label><input type="checkbox" name="authorize" required> 将本次需求交给已配置模型</label>
+              <button class="primary-button">生成提案</button>
+            </form>
+          </details>
+          <p id="workspaceStatus" role="status" class="genesis-status"></p>
+          <div id="workspaceView" class="genesis-grid"></div>
+          <details id="workspaceDraftPanel" class="glass-card genesis-card" hidden>
+            <summary>布局草案与版本</summary>
+            <label class="field"><span>声明式布局 JSON</span><textarea id="workspaceDraft" rows="9" spellcheck="false"></textarea></label>
+            <div class="genesis-toolbar">
+              <label class="field"><span>历史版本</span><select id="workspaceHistory"><option value="">当前草案</option></select></label>
+              <button class="soft-button" type="button" id="workspacePreview">校验并预览</button>
+              <button class="primary-button" type="button" id="workspaceSave" disabled>确认保存</button>
+            </div>
+            <div id="workspacePreviewView" class="genesis-grid"></div>
+          </details>
+        </section>
         <section class="page page--reminders" data-page-panel="plugins" aria-labelledby="pluginsHeading">
           <header class="page-header">
             <div><h1 id="pluginsHeading">插件</h1><p>管理随 Poji 发布的官方插件。</p></div>
@@ -980,7 +1012,8 @@
 <input type="file" id="narrativeInput" accept=".txt,.md,text/plain,text/markdown" hidden>
 <input type="file" id="rulesInput" accept=".txt,.md,text/plain,text/markdown" hidden>
 
-<script src="/js/app.js?v=genesis-r04"></script>
+<script src="/js/app.js?v=genesis-r05"></script>
+<script src="/js/genesis.js"></script>
 <script src="/js/reminders.js?v=genesis-r03"></script>
 <script src="/js/plugins.js?v=genesis-r04"></script>
 <script src="/js/advanced.js?v=genesis-r04-blocks"></script>
