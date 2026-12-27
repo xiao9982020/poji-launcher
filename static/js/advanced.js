@@ -22,6 +22,7 @@
     { kind: 'action_nearby', label: '获取附近地点', hint: '按类别获取附近地标/餐饮/商店等' },
     { kind: 'action_weather', label: '获取天气', hint: '读取当前位置的真实天气' },
     { kind: 'action_task_ready_count', label: '读取待处理提醒数', hint: '待办导演插件提供，可用 {{result}} 引用当前角色的待处理数量' },
+    { kind: 'action_device_state', label: '读取设备状态', hint: '只读取已登记设备的最近观测，结果可由 {{result}} 引用' },
     { kind: 'action_say', label: '说一句话', hint: '支持 {{message}}、{{weather}}、{{result}} 等变量' },
     { kind: 'action_wait', label: '等待', hint: '等待若干秒后再执行下一块积木' },
   ];
@@ -841,6 +842,7 @@
       case 'action_nearby': return { id: uid(), type: 'action_nearby', category: 'shopping', limit: 4 };
       case 'action_weather': return { id: uid(), type: 'action_weather' };
       case 'action_task_ready_count': return { id: uid(), type: 'action_task_ready_count' };
+      case 'action_device_state': return { id: uid(), type: 'action_device_state', device: '' };
       case 'action_say': return { id: uid(), type: 'action_say', text: '' };
       case 'action_wait': return { id: uid(), type: 'action_wait', seconds: 1 };
       case 'control_if': return { id: uid(), type: 'control_if', condition: defaultCondition('message_contains'), children: [] };
@@ -1142,6 +1144,9 @@
   function blockFields(node, editable) {
     const dis = editable ? '' : ' disabled';
     const type = node.type;
+    if (type === 'action_device_state') {
+      return `<span class="adv-inline"><input data-block-field="device" maxlength="48" value="${escapeHtml(node.device || '')}" placeholder="设备编号"${dis}></span>`;
+    }
     if (type === 'action_open_web') {
       return `<span class="adv-inline adv-inline--wide"><input data-block-field="target" value="${escapeHtml(node.target || '')}" placeholder="网址或搜索词"${dis}></span><span class="adv-inline"><select data-block-field="mode"${dis}>${optionsHtml([['widget', '内嵌浏览器'], ['local', '本机浏览器']], node.mode || 'widget')}</select></span>`;
     }

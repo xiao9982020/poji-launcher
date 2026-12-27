@@ -31,6 +31,7 @@ class DirectorPlugin:
                                                touch_zone, current_scene, history)
             config = dict((settings.get("models") or {}).get("chat") or {})
             config.update(timeout=6, _retries=0, max_tokens=DIRECTOR_MAX_TOKENS, temperature=DIRECTOR_TEMPERATURE)
+            config["_poji_role"] = str(char.get("id") or "")
             config.pop("_armor_budget", None)
             self.events.emit("director.requested", "chat", {"character_id": str(char.get("id") or "")[:100]},
                              trace_id=trace)

@@ -11,7 +11,8 @@ from uuid import uuid4
 from .capabilities import Caller, Capability, Schema
 from .device_worker import CAPS, PLUGIN, config, devices
 from .permissions import PermissionDenied
-from .plugins import PluginManifest, PluginSupervisor
+from .manifest import load_manifest
+from .plugins import PluginSupervisor
 from .state import StateConflict, StateKey
 
 OPERATOR = Caller("device-panel", frozenset(CAPS))
@@ -23,8 +24,10 @@ class DeviceBridge:
         self.state = core.state
         self.path = self.state.path.parent / "iot.local.json"
         self.commands = threading.Lock()
-        manifest = PluginManifest(PLUGIN, "设备桥接", "1.0.0", 1, "poji.core.device_worker", (),
-                                  frozenset(CAPS), frozenset(CAPS), (), ("plugins.health",), ())
+        manifest = load_manifest(Path(__file__).resolve().parents[1] / "official" / "device-bridge.json",
+                                 "poji.core.device_worker")
+        if manifest.id != PLUGIN or manifest.capabilities != frozenset(CAPS) or manifest.permissions != frozenset(CAPS):
+            raise ValueError("设备桥接清单与权限不匹配")
         core.manager.add(PluginSupervisor(
             manifest, (sys.executable, "-B", "-s", "-m", manifest.entrypoint, str(self.path)),
             Path(root),
@@ -74,6 +77,32 @@ class DeviceBridge:
     def _stopped(self):
         stopped = self.state.get(StateKey("global", "iot", "stopped"))
         return bool(stopped and stopped.value)
+
+    def workspace_snapshot(self):
+        try:
+            registry = devices(config(self.path))
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
+        result = []
+        for key, device in registry.items():
+            cached = self.state.get(StateKey("global", "iot", key))
+            observed = cached.value if cached else {}
+            at = observed.get("observed_at", 0)
+            result.append({"name": device["name"], "room": device["room"], "value": observed.get("value", ""),
+                           "fresh": 0 <= time.time() - at <= 30, "observed_at": at})
+        return result
+
+    def cached_reading(self, key):
+        if not isinstance(key, str) or key not in devices(config(self.path)):
+            raise LookupError("设备未登记")
+        self.core.manager.revision(PLUGIN)
+        cached = self.state.get(StateKey("global", "iot", key))
+        if cached is None or not 0 <= time.time() - cached.value["observed_at"] <= 30:
+            raise ValueError("状态已过期，请先从设备页读取")
+        value = cached.value["value"]
+        if value not in {"on", "off", "True", "False"} and not re.fullmatch(r"-?[0-9]{1,16}(?:\.[0-9]{1,12})?", value):
+            raise ValueError("此设备状态没有通过积木的类型校验")
+        return value
 
     def _set(self, key, target, command):
         if not self.commands.acquire(False):

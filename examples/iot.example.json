@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "home_assistant": {"origin": "https://192.168.1.10:8123", "token": ""},
+  "mqtt": {"host": "192.168.1.11", "port": 8883, "username": "", "password": ""},
+  "devices": [
+    {"id": "desk", "name": "书房灯", "room": "书房", "provider": "ha", "entity": "light.desk", "manual_control": false},
+    {"id": "temperature", "name": "温度", "provider": "mqtt", "entity": "study/temperature/state"}
+  ]
+}
