@@ -28,6 +28,9 @@ class PluginManifest:
     dependencies: tuple[str, ...]
     permissions: frozenset[str]
     capabilities: frozenset[str]
+    events: tuple[str, ...] = ()
+    ui: tuple[str, ...] = ()
+    blocks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
