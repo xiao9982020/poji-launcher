@@ -56,7 +56,7 @@ class CapabilityGateway:
 
     def register(self, capability: Capability) -> None:
         if (not capability.id or capability.id in self._capabilities or capability.version != 1
-                or capability.side_effect not in {"none", "local_state", "network"} or not capability.timeout > 0):
+                or capability.side_effect not in {"none", "local_state", "network", "desktop"} or not capability.timeout > 0):
             raise ValueError("invalid capability declaration")
         self._capabilities[capability.id] = capability
 

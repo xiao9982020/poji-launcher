@@ -6,9 +6,9 @@
   "entrypoint": "poji.core.plugin_worker",
   "dependencies": [],
   "permissions": ["presentation.local"],
-  "capabilities": ["task.feedback"],
+  "capabilities": ["task.feedback", "task.ready-count"],
   "events": ["task.completed"],
   "ui": ["plugins.health"],
-  "blocks": [],
+  "blocks": ["task.ready-count"],
   "config_schema": {"type": "object", "additionalProperties": false}
 }

@@ -1,0 +1,14 @@
+{
+  "id": "poji.blocks",
+  "name": "角色积木适配器",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entrypoint": "poji.services.runtime_adapters",
+  "dependencies": [],
+  "permissions": ["legacy.blocks"],
+  "capabilities": ["legacy.blocks.run"],
+  "events": ["advanced.executed"],
+  "ui": ["plugins.health"],
+  "blocks": [],
+  "config_schema": {"type": "object", "additionalProperties": false}
+}

@@ -45,8 +45,10 @@
     const title = document.createElement('h2');
     title.textContent = plugin.name;
     const detail = document.createElement('p');
-    detail.textContent = [summarize(plugin), 'v' + plugin.version, `失败 ${plugin.failures} 次`,
-      `排队 ${plugin.pending} 项`].join(' · ');
+    const items = [summarize(plugin), 'v' + plugin.version];
+    if (plugin.mode === 'core-adapter') items.push('核心适配器');
+    else items.push(`失败 ${plugin.failures} 次`, `排队 ${plugin.pending} 项`);
+    detail.textContent = items.join(' · ');
     copy.append(title, detail);
     if (plugin.reason) {
       const reason = document.createElement('p');

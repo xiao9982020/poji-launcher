@@ -34,7 +34,7 @@ def load_manifest(path: Path, entrypoint: str) -> PluginManifest:
                 or any(not isinstance(item, str) or not TOKEN.fullmatch(item) for item in members)
                 or len(set(members)) != len(members)):
             raise ValueError(f"插件清单 {key} 无效")
-    if not doc["capabilities"] or set(doc["permissions"]) - {"presentation.local"}:
+    if not doc["capabilities"] or set(doc["permissions"]) - {"presentation.local", "legacy.local-tools", "legacy.blocks"}:
         raise ValueError("插件能力或权限超出本版契约")
     if doc["config_schema"] != {"type": "object", "additionalProperties": False}:
         raise ValueError("当前内置插件仅接受空配置对象")

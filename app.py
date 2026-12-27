@@ -52,7 +52,9 @@ from poji.core.events import EventBus
 from poji.core.http_client import http_json
 from poji.core.model_gateway import CHAT_DEFAULT_TIMEOUT_SECONDS, CHAT_MIN_ARMOR_TOKENS, ModelGateway
 from poji.core.permissions import PermissionDenied, PermissionManager
+from poji.core.plugins import PluginUnavailable
 from poji.core.runtime import CoreRuntime
+from poji.services.runtime_adapters import ACTIVE_CORE
 from poji.core.security import SecretRedactor, redact_ssh_secrets
 from poji.core.settings import SettingsService, is_builtin_armor_prompt as _is_builtin_armor_prompt
 from poji.core.storage import LocalStorageProvider
@@ -204,6 +206,14 @@ def sessions_list() -> list[dict]:
 
 
 def execute_local_actions(actions: list[dict], settings: dict, context: dict | None = None) -> list[dict]:
+    core = ACTIVE_CORE.get()
+    if core is False:
+        return [
+            {"ok": False, "tool": item.get("tool", ""), "action": item.get("action", ""), "error": "本机能力服务未启动"}
+            for item in actions or [] if isinstance(item, dict)
+        ]
+    if core is not None and core.adapters is not None:
+        return LOCAL_TOOLS.execute_actions(actions, settings or {}, context, dispatch=core.adapters.tool)
     return LOCAL_TOOLS.execute_actions(actions, settings or {}, context)
 
 
@@ -216,6 +226,7 @@ def local_tool_path(raw: str, settings: dict) -> Path:
 
 
 def screen_ocr(items_limit: int = 160, image_path: str | None = None, rel: str | None = None) -> dict:
+    _check_desktop_provider()
     return desktop_runtime.screen_ocr(items_limit=items_limit, image_path=image_path, rel=rel, static_dir=STATIC_DIR)
 
 
@@ -268,6 +279,27 @@ def direct_character_emotion(char: dict, settings: dict, user_text: str, reply: 
     )
 
 
+def _count_ready_tasks(role: str) -> int:
+    core = ACTIVE_CORE.get()
+    if not core:
+        raise PluginUnavailable("本机提醒服务未启动")
+    return core.count_ready_tasks(role)
+
+
+def _check_advanced_run() -> None:
+    core = ACTIVE_CORE.get()
+    if core and core.adapters is not None:
+        core.adapters.check_program()
+
+
+def _check_desktop_provider() -> None:
+    core = ACTIVE_CORE.get()
+    if core is False:
+        raise PluginUnavailable("本机能力服务未启动")
+    if core is not None and core.adapters is not None:
+        core.adapters.check_desktop()
+
+
 ADVANCED_ENGINE = AdvancedEngine(
     load_settings=lambda: load_settings(),
     execute_local_actions=lambda actions, settings, ctx: execute_local_actions(actions, settings, ctx),
@@ -276,11 +308,18 @@ ADVANCED_ENGINE = AdvancedEngine(
     capture_understanding=lambda settings, prompt, use_vision: advanced_capture_understanding(settings, prompt, use_vision),
     permissions=PERMISSIONS,
     event_bus=EVENT_BUS,
+    count_ready_tasks=_count_ready_tasks,
+    check_run=_check_advanced_run,
 )
 
 
 def run_advanced_program(char: dict, event: str = "manual", ctx: dict | None = None,
                          settings: dict | None = None) -> dict:
+    core = ACTIVE_CORE.get()
+    if core is False:
+        raise PluginUnavailable("本机能力服务未启动")
+    if core is not None and core.adapters is not None:
+        return core.adapters.program(char, event, ctx, settings)
     return ADVANCED_ENGINE.run(char, event, ctx, settings)
 
 
@@ -4185,6 +4224,7 @@ def fetch_map_image(lat: float, lon: float, settings: dict) -> tuple[bytes, str]
 
 def advanced_capture_understanding(settings: dict, prompt_text: str = "", use_vision: bool = True) -> dict:
     """Capture the current screen, OCR it, and optionally ask the vision model to understand it."""
+    _check_desktop_provider()
     try:
         import pyautogui
     except Exception as exc:
@@ -4249,6 +4289,7 @@ class PojiHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
     core: CoreRuntime | None = None
+    core_required = False
 
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]
@@ -4598,6 +4639,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
+        core = getattr(self.server, "core", None)
+        token = ACTIVE_CORE.set(core if core is not None else (False if getattr(self.server, "core_required", False) else None))
         try:
             if path == "/api/core/tasks":
                 return self._core_api(write=True)
@@ -4874,6 +4917,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             return self.json(500, {"ok": False, "error": str(e)})
+        finally:
+            ACTIVE_CORE.reset(token)
 
     def handle_tictactoe(self, body: dict):
         settings = load_settings()
@@ -5123,6 +5168,8 @@ class Handler(BaseHTTPRequestHandler):
             if result.get("state_changed"):
                 save_character(char)
             return self.json(200, {"ok": True, "advanced": result})
+        except PluginUnavailable as exc:
+            return self.json(503, {"ok": False, "error": str(exc)})
         except Exception as exc:
             return self.json(500, {"ok": False, "error": str(exc)[:400]})
 
@@ -5418,17 +5465,20 @@ class Handler(BaseHTTPRequestHandler):
                 # extra tabs or retype the URL.
                 local_actions = []
                 local_results = execute_local_actions(local_browser, settings)
-                try:
-                    followup = list(messages) + [
-                        {"role": "assistant", "content": parsed.get("reply") or "我用本地浏览器打开。"},
-                        {"role": "user", "content": "（系统：已在本地浏览器打开目标页面。结果：" + json.dumps(compact_local_results(local_results), ensure_ascii=False)[:6000] + "。请根据结果自然回复用户；任务已完成，不要再输出 local_actions，也不要再打开标签页或重输地址。）"},
-                    ]
-                    raw_next = chat_completion(config, followup)
-                    parsed_next = parse_character_reply(raw_next, char, message)
-                    parsed_next["local_actions"] = []
-                    parsed = parsed_next
-                except Exception:
-                    pass
+                if not local_results or any(not item.get("ok") for item in local_results):
+                    parsed["reply"] = "本机浏览器操作未确认完成。"
+                else:
+                    try:
+                        followup = list(messages) + [
+                            {"role": "assistant", "content": parsed.get("reply") or "我用本地浏览器打开。"},
+                            {"role": "user", "content": "（系统：已在本地浏览器打开目标页面。结果：" + json.dumps(compact_local_results(local_results), ensure_ascii=False)[:6000] + "。请根据结果自然回复用户；任务已完成，不要再输出 local_actions，也不要再打开标签页或重输地址。）"},
+                        ]
+                        raw_next = chat_completion(config, followup)
+                        parsed_next = parse_character_reply(raw_next, char, message)
+                        parsed_next["local_actions"] = []
+                        parsed = parsed_next
+                    except Exception:
+                        pass
             elif local_actions:
                 # Desktop/vision tasks are usually multi-step: OCR -> click ->
                 # type -> send. Execute actions, feed results back, and let the
@@ -5441,6 +5491,10 @@ class Handler(BaseHTTPRequestHandler):
                     }
                     round_results = execute_local_actions(local_actions, settings, local_context)
                     local_results.extend(round_results)
+                    if not round_results or any(not item.get("ok") for item in round_results):
+                        parsed["reply"] = "本地操作未确认完成。"
+                        parsed["local_actions"] = []
+                        break
                     if round_index >= 3:
                         break
                     try:
@@ -5567,9 +5621,11 @@ def main():
         raise SystemExit("data/characters 下没有角色配置")
     url = f"http://{host}:{port}/"
     server = PojiHTTPServer((host, port), Handler)
+    server.core_required = True
     try:
         server.core = CoreRuntime(DATA_DIR, APP_ROOT, EVENT_BUS, load_character,
-                                  image_fallback=lambda prompt: search_fallback_background(prompt, load_settings()))
+                                  image_fallback=lambda prompt: search_fallback_background(prompt, load_settings()),
+                                  tool_registry=TOOL_REGISTRY, run_blocks=ADVANCED_ENGINE.run)
         server.core.start()
     except Exception as exc:
         if server.core is not None:

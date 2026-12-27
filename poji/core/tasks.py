@@ -114,6 +114,12 @@ class TaskScheduler:
             """).fetchall()
         return [_public(row) for row in rows]
 
+    def ready_count(self, character_id: str) -> int:
+        with self.state.transaction() as conn:
+            return conn.execute(
+                "SELECT count(*) FROM reminder_tasks WHERE status='ready' AND character_id=?", (character_id,),
+            ).fetchone()[0]
+
     def change(self, body: dict, trace: str) -> dict:
         task_id, occurrence, action = body["id"], body["occurrence"], body["action"]
         if action not in {"complete", "pause", "resume", "cancel"} or occurrence < 1:
