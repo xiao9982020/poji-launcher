@@ -4302,25 +4302,33 @@ class Handler(BaseHTTPRequestHandler):
             and (not write or self.headers.get("Origin") == f"http://{host}")
         )
 
-    def _core_tasks(self, *, write: bool = False):
+    def _core_api(self, *, write: bool = False, plugins: bool = False):
         if not self._core_authorized(write=write):
             if write:
                 self.close_connection = True
-            return self.json(403, {"ok": False, "error": "请从本机 Poji 网页打开提醒"})
+            return self.json(403, {"ok": False, "error": "请从本机 Poji 网页访问此功能"})
         core = getattr(self.server, "core", None)
         if core is None:
             if write:
                 self.close_connection = True
-            return self.json(503, {"ok": False, "error": "本机提醒服务未启动"})
+            return self.json(503, {"ok": False, "error": "本机核心服务未启动"})
         if not write:
-            return self.json(200, core.snapshot())
+            return self.json(200, core.plugin_snapshot() if plugins else core.snapshot())
         try:
             body = self.read_json(16 * 1024)
         except RequestTooLarge:
-            return self.json(413, {"ok": False, "error": "待办请求超过 16 KB"})
+            return self.json(413, {"ok": False, "error": "请求超过 16 KB"})
         except (ValueError, UnicodeError, RecursionError):
-            return self.json(400, {"ok": False, "error": "待办请求须为有效的 JSON"})
-        return self.json(*core.mutate(body))
+            return self.json(400, {"ok": False, "error": "请求须为有效的 JSON"})
+        return self.json(*(core.plugin_change(body) if plugins else core.mutate(body)))
+
+    def _direct_performance(self, *args):
+        core = getattr(self.server, "core", None)
+        if core is not None:
+            return core.director.direct(chat_completion, *args)
+        if not isinstance(self.server, PojiHTTPServer):
+            return direct_character_emotion(*args)
+        return None
 
     def _stream_radio(self, url: str) -> None:
         """Stream an internet radio station through the local server.
@@ -4410,7 +4418,9 @@ class Handler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
         try:
             if path == "/api/core/tasks":
-                return self._core_tasks()
+                return self._core_api()
+            if path == "/api/core/plugins":
+                return self._core_api(plugins=True)
             if path == "/api/browser-fetch":
                 target = str((query.get("url") or [""])[0]).strip()
                 try:
@@ -4590,7 +4600,9 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         try:
             if path == "/api/core/tasks":
-                return self._core_tasks(write=True)
+                return self._core_api(write=True)
+            if path == "/api/core/plugins":
+                return self._core_api(write=True, plugins=True)
             if path == "/api/characters/import":
                 try:
                     bundle = self.read_json(MAX_CHARACTER_IMPORT_BYTES)
@@ -4702,7 +4714,11 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as ai_error:
                     # AI call failed: fall back to online image search when the
                     # crawler is enabled, as requested by AI-mode workflows.
-                    fallback = search_fallback_background(prompt, settings)
+                    core = getattr(self.server, "core", None)
+                    fallback = None
+                    if (settings.get("crawler") or {}).get("enabled"):
+                        fallback = (core.fallback_image(prompt, authorized=True) if core is not None
+                                    else search_fallback_background(prompt, settings))
                     if fallback:
                         return self.json(200, {
                             "ok": True,
@@ -4916,7 +4932,7 @@ class Handler(BaseHTTPRequestHandler):
             raw = chat_completion(chat_config_for_turn(settings), messages)
             parsed = parse_character_reply(raw, char, instruction)
             if settings.get("behavior", {}).get("ai_director", True):
-                directed = direct_character_emotion(
+                directed = self._direct_performance(
                     char, settings, instruction, parsed.get("reply", ""),
                     str(body.get("current_emotion") or "平静"),
                     resolve_expression(str(body.get("current_expression") or ""), char) or "",
@@ -5042,7 +5058,7 @@ class Handler(BaseHTTPRequestHandler):
                 raw = chat_completion(config, retry_messages)
                 parsed = parse_character_reply(raw, char, instruction)
             if settings.get("behavior", {}).get("ai_director", True):
-                directed = direct_character_emotion(
+                directed = self._direct_performance(
                     char, settings, instruction, parsed.get("reply", ""),
                     str(body.get("current_emotion") or "平静"),
                     resolve_expression(str(body.get("current_expression") or ""), char) or "normal",
@@ -5454,9 +5470,8 @@ class Handler(BaseHTTPRequestHandler):
                 item for item in (advanced_result.get("logs") or []) if isinstance(item, dict)
             ]
         director_enabled = settings.get("behavior", {}).get("ai_director", True)
-        directed_background = {}
         if director_enabled and not rewrite_requested:
-            directed = direct_character_emotion(
+            directed = self._direct_performance(
                 char, settings, message, parsed.get("reply", ""),
                 str(body.get("current_emotion") or "平静"),
                 resolve_expression(str(body.get("current_expression") or ""), char) or "normal",
@@ -5467,7 +5482,6 @@ class Handler(BaseHTTPRequestHandler):
             if directed:
                 parsed["emotion"] = directed["emotion"]
                 parsed["expression"] = directed["expression"]
-                directed_background = directed.get("background") or {}
         if rewrite_requested:
             parsed["widget_actions"] = []
         elif settings.get("behavior", {}).get("character_widget_control", True):
@@ -5554,7 +5568,8 @@ def main():
     url = f"http://{host}:{port}/"
     server = PojiHTTPServer((host, port), Handler)
     try:
-        server.core = CoreRuntime(DATA_DIR, APP_ROOT, EVENT_BUS, load_character)
+        server.core = CoreRuntime(DATA_DIR, APP_ROOT, EVENT_BUS, load_character,
+                                  image_fallback=lambda prompt: search_fallback_background(prompt, load_settings()))
         server.core.start()
     except Exception as exc:
         if server.core is not None:

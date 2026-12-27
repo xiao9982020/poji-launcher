@@ -1,0 +1,14 @@
+{
+  "id": "poji.director",
+  "name": "聊天导演",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entrypoint": "poji.core.director_worker",
+  "dependencies": [],
+  "permissions": ["presentation.local"],
+  "capabilities": ["director.decide"],
+  "events": ["director.requested"],
+  "ui": ["plugins.health"],
+  "blocks": [],
+  "config_schema": {"type": "object", "additionalProperties": false}
+}
