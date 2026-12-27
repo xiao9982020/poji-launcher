@@ -54,6 +54,7 @@ from poji.core.model_gateway import CHAT_DEFAULT_TIMEOUT_SECONDS, CHAT_MIN_ARMOR
 from poji.core.permissions import PermissionDenied, PermissionManager
 from poji.core.plugins import PluginUnavailable
 from poji.core.runtime import CoreRuntime
+from poji.core.genesis import GenesisService
 from poji.services.runtime_adapters import ACTIVE_CORE
 from poji.core.security import SecretRedactor, redact_ssh_secrets
 from poji.core.settings import SettingsService, is_builtin_armor_prompt as _is_builtin_armor_prompt
@@ -4290,6 +4291,7 @@ class PojiHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     core: CoreRuntime | None = None
     core_required = False
+    genesis: GenesisService | None = None
 
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]
@@ -4362,6 +4364,24 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError, RecursionError):
             return self.json(400, {"ok": False, "error": "请求须为有效的 JSON"})
         return self.json(*(core.plugin_change(body) if plugins else core.mutate(body)))
+
+    def _genesis_api(self, area, *, write=False):
+        if not self._core_authorized(write=write):
+            if write:
+                self.close_connection = True
+            return self.json(403, {"ok": False, "error": "请从本机 Poji 页面访问"})
+        genesis = getattr(self.server, "genesis", None)
+        if genesis is None:
+            if write:
+                self.close_connection = True
+            return self.json(503, {"ok": False, "error": "Genesis 服务未启动"})
+        try:
+            body = self.read_json(32 * 1024) if write else None
+        except RequestTooLarge:
+            return self.json(413, {"ok": False, "error": "请求超过 32 KB"})
+        except (ValueError, UnicodeError, RecursionError):
+            return self.json(400, {"ok": False, "error": "请求须为有效 JSON"})
+        return self.json(*genesis.handle(area, body, write=write))
 
     def _direct_performance(self, *args):
         core = getattr(self.server, "core", None)
@@ -4462,6 +4482,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._core_api()
             if path == "/api/core/plugins":
                 return self._core_api(plugins=True)
+            if path.startswith("/api/genesis/"):
+                return self._genesis_api(path.removeprefix("/api/genesis/"))
             if path == "/api/browser-fetch":
                 target = str((query.get("url") or [""])[0]).strip()
                 try:
@@ -4646,6 +4668,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._core_api(write=True)
             if path == "/api/core/plugins":
                 return self._core_api(write=True, plugins=True)
+            if path.startswith("/api/genesis/"):
+                return self._genesis_api(path.removeprefix("/api/genesis/"), write=True)
             if path == "/api/characters/import":
                 try:
                     bundle = self.read_json(MAX_CHARACTER_IMPORT_BYTES)
@@ -5627,6 +5651,7 @@ def main():
                                   image_fallback=lambda prompt: search_fallback_background(prompt, load_settings()),
                                   tool_registry=TOOL_REGISTRY, run_blocks=ADVANCED_ENGINE.run)
         server.core.start()
+        server.genesis = GenesisService(server.core, list_characters, load_character, load_settings, chat_completion)
     except Exception as exc:
         if server.core is not None:
             server.core.close()

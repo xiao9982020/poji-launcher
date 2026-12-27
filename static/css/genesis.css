@@ -1,0 +1,20 @@
+.genesis-page { max-width: 1120px; margin: auto; }
+.genesis-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-block: 10px; }
+.genesis-toolbar .field { min-width: 150px; }
+.genesis-form { display: grid; gap: 9px; margin-top: 12px; }
+.genesis-form button { justify-self: start; }
+.genesis-card { padding: 15px; margin-bottom: 10px; min-width: 0; overflow-wrap: anywhere; }
+.genesis-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 305px), 1fr)); }
+.genesis-grid[data-layout="stack"] { grid-template-columns: 1fr; }
+.genesis-grid[data-theme="ink"] { --genesis-surface: #eef0f8; --genesis-ink: #262e50; }
+.genesis-grid[data-theme="sand"] { --genesis-surface: #fff5e4; --genesis-ink: #594021; }
+.genesis-grid .genesis-card { background: var(--genesis-surface, #f4fbff); color: var(--genesis-ink, #284c64); }
+.genesis-card h2 { margin: 0 0 8px; font-size: 15px; }
+.genesis-card ul { padding-inline-start: 20px; }
+.genesis-card li { margin-block: 5px; }
+.genesis-card progress { width: 100%; }
+.genesis-card table { width: 100%; text-align: left; }
+.genesis-status { min-height: 1.2em; color: var(--ink); }
+.genesis-page textarea { width: 100%; resize: vertical; }
+.genesis-page [hidden] { display: none; }
+.genesis-page :focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }

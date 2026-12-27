@@ -35,6 +35,7 @@ class TaskScheduler:
         self._tick_interval = tick_interval
         self._halt = threading.Event()
         self._thread: threading.Thread | None = None
+        self.on_completion = None
         with state.transaction(write=True) as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS reminder_tasks (
@@ -72,6 +73,7 @@ class TaskScheduler:
         mode = body["mode"]
         due = body.get("due_at")
         period = body.get("period")
+        workspace = body.get("workspace")
         now = self._clock()
         if not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", task_id) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", character_id):
             raise ValueError("待办或角色 ID 无效")
@@ -88,8 +90,15 @@ class TaskScheduler:
             if mode == "once" and period is not None:
                 raise ValueError("一次性待办不需要重复间隔")
         with self.state.transaction(write=True) as conn:
+            if workspace is not None:
+                if conn.execute("SELECT 1 FROM workspaces WHERE id=? AND deleted=0", (workspace,)).fetchone() is None:
+                    raise TaskNotFound("工作台不存在")
             old = conn.execute("SELECT * FROM reminder_tasks WHERE id=?", (task_id,)).fetchone()
             if old is not None:
+                if workspace is not None and conn.execute(
+                    "SELECT 1 FROM workspace_tasks WHERE id=? AND workspace=?", (task_id, workspace),
+                ).fetchone() is None:
+                    raise StateConflict("任务编号已使用")
                 if (old["title"], old["character_id"], old["mode"], old["initial_due"], old["period"]) != (
                     title, character_id, mode, due, period,
                 ):
@@ -103,15 +112,23 @@ class TaskScheduler:
                 INSERT INTO reminder_tasks (id, character_id, title, mode, due_at, initial_due, period, status, trace_id, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (task_id, character_id, title, mode, due, due, period, status, trace, now))
+            if workspace is not None:
+                conn.execute("INSERT INTO workspace_tasks VALUES (?,?)", (task_id, workspace))
             row = self._get(conn, task_id)
         self._event("task.created", row)
         return _public(row)
 
-    def list(self) -> list[dict]:
+    def list(self, workspace=None) -> list[dict]:
         with self.state.transaction() as conn:
-            rows = conn.execute("""
-                SELECT * FROM reminder_tasks ORDER BY status IN ('completed','cancelled'), updated_at DESC LIMIT 350
-            """).fetchall()
+            if workspace is None:
+                rows = conn.execute("""
+                    SELECT * FROM reminder_tasks ORDER BY status IN ('completed','cancelled'), updated_at DESC LIMIT 350
+                """).fetchall()
+            else:
+                rows = conn.execute("""
+                    SELECT t.* FROM reminder_tasks t JOIN workspace_tasks w ON t.id=w.id WHERE w.workspace=?
+                    ORDER BY status IN ('completed','cancelled'), updated_at DESC LIMIT 350
+                """, (workspace,)).fetchall()
         return [_public(row) for row in rows]
 
     def ready_count(self, character_id: str) -> int:
@@ -140,6 +157,8 @@ class TaskScheduler:
                 raise StateConflict("当前状态不能执行此操作")
             if action == "complete":
                 self._complete(conn, row, now, trace)
+                if self.on_completion is not None:
+                    self.on_completion(conn, row, trace)
             else:
                 new_status = {"pause": "paused", "resume": row["suspended_status"], "cancel": "cancelled"}[action]
                 conn.execute("""
