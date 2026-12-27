@@ -29,9 +29,10 @@ JS_FILES = (
     "static/js/plugins.js",
     "static/js/genesis.js",
     "static/js/workflows.js",
+    "static/js/devices.js",
 )
 FORBIDDEN_TRACKED = (
-    "data/settings.json", "data/ssh_known_hosts.json", "data/core.sqlite3",
+    "data/settings.json", "data/ssh_known_hosts.json", "data/core.sqlite3", "data/iot.local.json",
     "data/sessions/", "data/stories/",
     "static/assets/uploads/", "static/assets/audio/",
     "runtime/",
